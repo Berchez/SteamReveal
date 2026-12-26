@@ -23,7 +23,8 @@ describe('SponsorMe component', () => {
     | 'enjoying'
     | 'ifYouLikeIt'
     | 'giveStar'
-    | 'dontAskAgain';
+    | 'dontAskAgain'
+    | 'close';
 
   beforeEach(() => {
     (useTranslations as jest.Mock).mockReturnValue((key: TranslationKeys) => {
@@ -33,6 +34,7 @@ describe('SponsorMe component', () => {
           'If you like it, please consider leaving a star on our GitHub repository!',
         giveStar: 'Give us a star!',
         dontAskAgain: "Don't ask me again!",
+        close: 'Close',
       };
       return translations[key];
     });
@@ -68,9 +70,29 @@ describe('SponsorMe component', () => {
   it('calls the onClose function when the close button is clicked', () => {
     render(<SponsorMe onClose={mockOnClose} dontAskAgain={mockDontAskAgain} />);
 
-    const closeButton = screen.getByRole('button', { name: /×/ });
+    const closeButton = screen.getByRole('button', { name: 'Close' });
     fireEvent.click(closeButton);
 
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes an accessible dialog and closes on Escape while recording the closed beacon', () => {
+    render(<SponsorMe onClose={mockOnClose} dontAskAgain={mockDontAskAgain} />);
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const labelledBy = dialog.getAttribute('aria-labelledby');
+    expect(labelledBy).toBeTruthy();
+    expect(document.getElementById(labelledBy as string)).toHaveTextContent(
+      'Are you enjoying this?',
+    );
+
+    (trackModalEvent as jest.Mock).mockClear();
+    fireEvent.keyDown(document, { key: 'Escape', repeat: true });
+    expect(mockOnClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(trackModalEvent).toHaveBeenCalledWith('sponsor', 'closed');
     expect(mockOnClose).toHaveBeenCalledTimes(1);
   });
 
@@ -99,7 +121,7 @@ describe('SponsorMe component', () => {
       'cta_clicked',
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /×/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(trackModalEvent).toHaveBeenCalledWith('sponsor', 'closed');
     expect(mockOnClose).toHaveBeenCalledTimes(1);
 

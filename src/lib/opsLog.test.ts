@@ -92,6 +92,42 @@ describe('opsLog pure pieces', () => {
     expect(line).toContain('[URL REDACTED]');
   });
 
+  it('truncates oversized context before sanitizing so pathological payloads stay bounded', () => {
+    const receivedArgs: unknown[] = [];
+    jest.isolateModules(() => {
+      const actualSanitize = jest.requireActual(
+        './sanitizeError',
+      ) as typeof import('./sanitizeError');
+      jest.doMock('./sanitizeError', () => ({
+        __esModule: true,
+        ...actualSanitize,
+        sanitizeError: (arg: unknown) => {
+          receivedArgs.push(arg);
+          return actualSanitize.sanitizeError(arg);
+        },
+      }));
+      const { formatOpsLine: isolatedFormat } =
+        require('./opsLog') as typeof import('./opsLog');
+
+      const huge = 'a'.repeat(50_000);
+      const line = isolatedFormat(
+        'site',
+        'error',
+        'boom',
+        { token: 'secret123', payload: huge },
+        FIXED_NOW,
+      );
+      expect(line).not.toContain('secret123');
+      expect(line).toContain('token=[REDACTED]');
+      expect(line.length).toBeLessThanOrEqual(8020);
+      expect(receivedArgs).toHaveLength(2);
+      receivedArgs.forEach((arg) => {
+        expect(String(arg).length).toBeLessThanOrEqual(16 * 1024 + 20);
+      });
+    });
+    jest.dontMock('./sanitizeError');
+  });
+
   it('re-sanitizing already-redacted text is a fixed point', () => {
     const once = formatOpsLine('site', 'error', 'x authToken=s', undefined, FIXED_NOW);
     const twice = formatOpsLine(
@@ -473,6 +509,28 @@ describe('writeOpsLog file integration (tmpdir)', () => {
     );
     // .1 (the storm onset) is untouched by the cap overwrite.
     expect(fs.readFileSync(path.join(dir, sidecar(1)), 'utf8')).toBe('old-1\n');
+  });
+
+  it('unlinks leftover tmp file when renameSync fails during errors.log trim', () => {
+    const errorsPath = path.join(dir, 'errors.log');
+    const tmpPath = `${errorsPath}.tmp-${process.pid}`;
+    // Pre-seed errors.log past the 256KB trigger so the next error write
+    // enters trimErrorsFileIfOversized.
+    const bigLine = `${'x'.repeat(2000)}\n`;
+    fs.writeFileSync(errorsPath, bigLine.repeat(140));
+
+    const realRename = fs.renameSync.bind(fs);
+    jest.spyOn(fs, 'renameSync').mockImplementation((src, dest) => {
+      if (String(src) === tmpPath) {
+        throw new Error('EPERM simulated rename failure');
+      }
+      return realRename(src, dest);
+    });
+
+    expect(() => writeOpsLog('probe-trim-fail', 'error', 'trigger')).not.toThrow();
+    expect(fs.existsSync(tmpPath)).toBe(false);
+    // Original errors.log remains intact and readable.
+    expect(fs.existsSync(errorsPath)).toBe(true);
   });
 });
 

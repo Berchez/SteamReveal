@@ -1,4 +1,5 @@
 import { getBotHeartbeat } from '@/lib/analytics/db';
+import withTimeout from '@/lib/withTimeout';
 
 /**
  * Bot liveness for the site's sign-in gate (login-first model): the bot
@@ -57,6 +58,7 @@ import { getBotHeartbeat } from '@/lib/analytics/db';
 export const BOT_ONLINE_MAX_AGE_MS = 4 * 60 * 1000;
 export const BOT_DISCONNECTED_MAX_AGE_MS = 5 * 60 * 1000;
 export const BOT_LIVENESS_MEMO_MS = 60 * 1000;
+export const BOT_LIVENESS_TIMEOUT_MS = 3_000;
 
 let memo: { at: number; value: boolean } | null = null;
 let inFlight: Promise<boolean> | null = null;
@@ -81,7 +83,11 @@ export const isBotOnline = async (): Promise<boolean> => {
   const read = (async () => {
     let online = true;
     try {
-      const beat = await getBotHeartbeat();
+      const beat = await withTimeout(
+        getBotHeartbeat(),
+        'botLiveness:getBotHeartbeat',
+        BOT_LIVENESS_TIMEOUT_MS,
+      );
       if (beat !== null) {
         const beatAt = Date.parse(beat.beatAt);
         if (!Number.isFinite(beatAt)) {

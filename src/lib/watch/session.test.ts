@@ -77,16 +77,20 @@ describe('createSessionData / isSessionDataValid', () => {
 
   it('rejects expired payloads (explicit expiresAt, belt over seal ttl)', () => {
     expect(
-      isSessionDataValid({ steamId: STEAM, expiresAt: Date.now() - 1000 }),
+      isSessionDataValid({
+        kind: 'watch-session',
+        steamId: STEAM,
+        expiresAt: Date.now() - 1000,
+      }),
     ).toBe(false);
   });
 
-  it('tags new seals with kind and accepts legacy untagged ones (no mass logout)', async () => {
+  it('requires kind === watch-session (strict allowlist; rejects untagged payloads)', async () => {
     expect(createSessionData(STEAM).kind).toBe('watch-session');
-    // Pre-tag sessions (sealed before any tag existed) keep validating.
+    // Legacy untagged payloads (kind: undefined) are no longer accepted.
     expect(
       isSessionDataValid({ steamId: STEAM, expiresAt: Date.now() + 1000 }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isSessionDataValid({
         kind: 'watch-session',
@@ -127,6 +131,7 @@ describe('getSessionSteamId', () => {
 
   it('returns the verified id from a valid session', async () => {
     mockGetIronSession.mockResolvedValue({
+      kind: 'watch-session',
       steamId: STEAM,
       expiresAt: Date.now() + 1000,
     });
@@ -134,17 +139,25 @@ describe('getSessionSteamId', () => {
     await expect(getSessionSteamId(makeStore())).resolves.toBe(STEAM);
   });
 
-  it('returns null for empty, tampered, or expired sessions (never throws)', async () => {
+  it('returns null for empty, untagged, tampered, or expired sessions (never throws)', async () => {
     mockGetIronSession.mockResolvedValue({});
     await expect(getSessionSteamId(makeStore())).resolves.toBeNull();
 
     mockGetIronSession.mockResolvedValue({
+      steamId: STEAM,
+      expiresAt: Date.now() + 1000,
+    });
+    await expect(getSessionSteamId(makeStore())).resolves.toBeNull();
+
+    mockGetIronSession.mockResolvedValue({
+      kind: 'watch-session',
       steamId: STEAM,
       expiresAt: Date.now() - 1000,
     });
     await expect(getSessionSteamId(makeStore())).resolves.toBeNull();
 
     mockGetIronSession.mockResolvedValue({
+      kind: 'watch-session',
       steamId: 'short',
       expiresAt: Date.now() + 1000,
     });
@@ -204,6 +217,7 @@ describe('resolveWatchSession', () => {
 
   it('resolves authenticated sessions to the id', async () => {
     mockGetIronSession.mockResolvedValue({
+      kind: 'watch-session',
       steamId: STEAM,
       expiresAt: Date.now() + 1000,
     });

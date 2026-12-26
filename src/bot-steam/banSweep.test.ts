@@ -1,4 +1,5 @@
 import { pollBanSweepOnce, startBanSweeper } from './banSweep';
+import { resetBotPassErrorCountsForTests } from './transientError';
 
 const TARGET_A = '76561198000000001';
 const TARGET_B = '76561198000000002';
@@ -212,9 +213,109 @@ describe('pollBanSweepOnce', () => {
     expect(report.alerted).toBe(1);
     expect(dal.enqueueBanAlertForSubscription).toHaveBeenCalledTimes(1);
   });
+
+  it('fans out alerts BEFORE marking target banned and logs actual alerted count', async () => {
+    const dal = makeDal();
+    const callOrder: string[] = [];
+    dal.listDistinctBanTargets.mockResolvedValue([TARGET_A]);
+    dal.getBanTarget.mockResolvedValue({
+      targetSteamId: TARGET_A,
+      lastKnownBanned: false,
+      lastBanCheckedAt: '2026-01-01T00:00:00.000Z',
+    });
+    dal.listUnnotifiedBanSubscriptions.mockImplementation(async () => {
+      callOrder.push('list');
+      return [
+        { id: 1, subscriberSteamId: SUB_A },
+        { id: 2, subscriberSteamId: SUB_B },
+      ];
+    });
+    dal.enqueueBanAlertForSubscription
+      .mockImplementationOnce(async () => {
+        callOrder.push('enqueue:1');
+        return { enqueued: true, eventId: 1 };
+      })
+      .mockImplementationOnce(async () => {
+        callOrder.push('enqueue:2');
+        return { enqueued: false, eventId: null };
+      });
+    dal.markBanTargetChecked.mockImplementation(async () => {
+      callOrder.push('mark');
+    });
+    const logger = { info: jest.fn(), error: jest.fn() };
+    const steamCaller = jest.fn(async () => new Map([[TARGET_A, true]]));
+
+    const report = await pollBanSweepOnce({ dal, steamCaller, logger });
+
+    expect(callOrder).toEqual(['list', 'enqueue:1', 'enqueue:2', 'mark']);
+    expect(report).toMatchObject({ checked: 1, transitions: 1, alerted: 1 });
+    const detectedLine = logger.info.mock.calls
+      .map((c) => String(c[0]))
+      .find((line) => line.includes('ban detected'));
+    expect(detectedLine).toContain('alerted=1');
+  });
+
+  it('does NOT mark target banned when enqueueBanAlertForSubscription throws (next sweep retries)', async () => {
+    const dal = makeDal();
+    dal.listDistinctBanTargets.mockResolvedValue([TARGET_A]);
+    dal.getBanTarget.mockResolvedValue({
+      targetSteamId: TARGET_A,
+      lastKnownBanned: false,
+      lastBanCheckedAt: '2026-01-01T00:00:00.000Z',
+    });
+    dal.listUnnotifiedBanSubscriptions.mockResolvedValue([
+      { id: 1, subscriberSteamId: SUB_A },
+      { id: 2, subscriberSteamId: SUB_B },
+    ]);
+    dal.enqueueBanAlertForSubscription
+      .mockRejectedValueOnce(new Error('turso blip'))
+      .mockResolvedValueOnce({ enqueued: true, eventId: 2 });
+    const steamCaller = jest.fn(async () => new Map([[TARGET_A, true]]));
+
+    const report = await pollBanSweepOnce({
+      dal,
+      steamCaller,
+      logger: silentLogger,
+    });
+
+    expect(dal.markBanTargetChecked).not.toHaveBeenCalled();
+    expect(report.alerted).toBe(1);
+    expect(report.errors).toHaveLength(1);
+  });
+
+  it('does NOT mark target banned when listUnnotifiedBanSubscriptions throws', async () => {
+    const dal = makeDal();
+    dal.listDistinctBanTargets.mockResolvedValue([TARGET_A]);
+    dal.getBanTarget.mockResolvedValue({
+      targetSteamId: TARGET_A,
+      lastKnownBanned: false,
+      lastBanCheckedAt: '2026-01-01T00:00:00.000Z',
+    });
+    dal.listUnnotifiedBanSubscriptions.mockRejectedValueOnce(
+      new Error('turso down'),
+    );
+    const steamCaller = jest.fn(async () => new Map([[TARGET_A, true]]));
+
+    const report = await pollBanSweepOnce({
+      dal,
+      steamCaller,
+      logger: silentLogger,
+    });
+
+    expect(dal.markBanTargetChecked).not.toHaveBeenCalled();
+    expect(report.errors).toHaveLength(1);
+  });
 });
 
 describe('startBanSweeper', () => {
+  beforeEach(() => {
+    resetBotPassErrorCountsForTests();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('rejects non-positive intervals and guards overlaps', async () => {
     const dal = makeDal();
     expect(() =>
@@ -242,5 +343,50 @@ describe('startBanSweeper', () => {
     // Settle the hung pass without leaking (stop clears the timer; the
     // pending promise stays pending — do not await it).
     void first.catch(() => undefined);
+  });
+
+  it('preserves consecutive transient failure streak across skipped ticks', async () => {
+    jest.useFakeTimers();
+    const dal = makeDal();
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    let rejectPending!: (err: Error) => void;
+    dal.listDistinctBanTargets
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<string[]>((_resolve, reject) => {
+            rejectPending = reject;
+          }),
+      );
+
+    const sweeper = startBanSweeper({
+      dal,
+      steamCaller: async () => new Map(),
+      sweepIntervalMs: 60000,
+      logger,
+    });
+    try {
+      // 4 transient failures -> warn only (threshold is 5).
+      await jest.advanceTimersByTimeAsync(240000);
+      expect(logger.warn).toHaveBeenCalledTimes(4);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      // Tick 5 starts and hangs; tick 6 skips due to overlap and MUST NOT
+      // reset the streak.
+      await jest.advanceTimersByTimeAsync(120000);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      // Rejecting tick 5 is the 5th consecutive failure -> escalates.
+      rejectPending(new Error('fetch failed'));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('escalated'),
+      );
+    } finally {
+      sweeper.stop();
+    }
   });
 });

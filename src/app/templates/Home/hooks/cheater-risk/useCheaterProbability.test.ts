@@ -10,6 +10,12 @@ import { useRunGuard } from '../run-guard/useRunGuard';
 jest.mock('axios');
 jest.mock('react-toastify', () => ({ toast: { error: jest.fn() } }));
 jest.mock('@vercel/analytics', () => ({ track: jest.fn() }));
+jest.mock('next-intl', () => ({
+  useTranslations: () => (key: string) =>
+    key === 'reportFailedToLoad'
+      ? "We couldn't calculate the cheater probability right now. Please try again."
+      : key,
+}));
 jest.mock('../../shared/cache/homeCache', () => ({ updateCachedSearchById: jest.fn() }));
 
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -141,6 +147,79 @@ describe('useCheaterProbability', () => {
     expect(result.current.setCheaterDataMock).not.toHaveBeenCalled();
     expect(updateCachedSearchById).not.toHaveBeenCalled();
     expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a fresh fetch and populates cheaterData on A (run 1) -> B (run 2) -> A (run 3) while run 1 is still pending', async () => {
+    let resolveRun1: (value: unknown) => void = () => {};
+    let resolveRun3: (value: unknown) => void = () => {};
+    mockedAxios.post
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRun1 = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRun3 = resolve;
+          }),
+      );
+
+    const { result } = renderHook(() => useHarness());
+
+    // Run 1: user opens A; fetch starts and stays pending.
+    act(() => {
+      result.current.reserveNewRun();
+      result.current.setTargetInfoJson(makeTarget('PROFILE_A'));
+    });
+
+    let run1Promise: Promise<unknown> = Promise.resolve();
+    act(() => {
+      run1Promise = result.current.prefetchCheaterReport();
+    });
+
+    // Run 2: user navigates to B.
+    act(() => {
+      result.current.reserveNewRun();
+      result.current.setTargetInfoJson(makeTarget('PROFILE_B'));
+    });
+
+    // Run 3: user navigates back to A before run 1 has resolved.
+    act(() => {
+      result.current.reserveNewRun();
+      result.current.setTargetInfoJson(makeTarget('PROFILE_A'));
+    });
+
+    let run3Promise: Promise<unknown> = Promise.resolve();
+    act(() => {
+      run3Promise = result.current.prefetchCheaterReport();
+    });
+
+    // Run 3 MUST initiate a fresh fetch even though run 1 for PROFILE_A is still in flight.
+    expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+
+    // Stale run 1 resolves first: must be ignored and must NOT clear run 3's lock.
+    await act(async () => {
+      resolveRun1({
+        data: { cheaterProbability: 0.11, featureObject: {} },
+      });
+      await run1Promise;
+    });
+    expect(result.current.setCheaterDataMock).not.toHaveBeenCalled();
+
+    // Run 3 resolves: must populate cheaterData.
+    await act(async () => {
+      resolveRun3({
+        data: { cheaterProbability: 0.77, featureObject: {} },
+      });
+      await run3Promise;
+    });
+
+    expect(result.current.setCheaterDataMock).toHaveBeenCalledTimes(1);
+    expect(result.current.setCheaterDataMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cheaterProbability: 0.77 }),
+    );
   });
 
   describe('prefetchCheaterReport (auto background fetch)', () => {
@@ -347,7 +426,7 @@ describe('useCheaterProbability', () => {
       );
     });
 
-    it('shows an error toast when a user-requested retry fails', async () => {
+    it('shows a localized error toast when a user-requested retry fails', async () => {
       mockedAxios.post.mockRejectedValue(new Error('still down'));
 
       const { result } = renderHook(() => useHarness());
@@ -362,6 +441,9 @@ describe('useCheaterProbability', () => {
 
       expect((await import('react-toastify')).toast.error).toHaveBeenCalledTimes(
         1,
+      );
+      expect((await import('react-toastify')).toast.error).toHaveBeenCalledWith(
+        "We couldn't calculate the cheater probability right now. Please try again.",
       );
     });
 

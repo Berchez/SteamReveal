@@ -670,13 +670,15 @@ const main = (): void => {
       // lane and the single-target check cannot drift apart.
       // eslint-disable-next-line no-restricted-syntax
       for (const ban of bansArray) {
-        const steamID = String(
-          (ban as { steamID?: unknown }).steamID ?? '',
-        );
-        if (steamID !== '') {
-          const verdict = parseBanVerdict(ban);
-          if (verdict !== null) {
-            verdicts.set(steamID, verdict);
+        if (ban && typeof ban === 'object') {
+          const steamID = String(
+            (ban as { steamID?: unknown }).steamID ?? '',
+          );
+          if (steamID !== '') {
+            const verdict = parseBanVerdict(ban);
+            if (verdict !== null) {
+              verdicts.set(steamID, verdict);
+            }
           }
         }
       }

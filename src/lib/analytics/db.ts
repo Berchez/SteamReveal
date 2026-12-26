@@ -10,7 +10,7 @@
  *   DATABASE_URL   libsql://<db>-<org>.turso.io
  *   DATABASE_TOKEN Turso auth token
  */
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 
 import { createClient, type Client } from '@libsql/client';
 
@@ -324,7 +324,7 @@ export const recordSearch = async (
   input: NewSearchInput,
 ): Promise<SearchRecord> => {
   const db = await getClient();
-  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = randomUUID();
   const searchedAt = new Date().toISOString();
 
   // Normalized ONCE so the returned record and the stored row always
@@ -3137,7 +3137,7 @@ export const countInvitesSentSince = async (
   const row = await withSchemaHint(
     db.execute({
       sql: `SELECT COUNT(*) AS n FROM watch_events
-            WHERE kind = 'invite' AND sent_at IS NOT NULL AND sent_at >= ?`,
+            WHERE kind = 'invite' AND status = 'sent' AND sent_at IS NOT NULL AND sent_at >= ?`,
       args: [sinceIso],
     }),
   );
@@ -4527,20 +4527,29 @@ export const getDashboardStats = async (): Promise<DashboardStats> => {
     return dashboardStatsCache.stats;
   }
   if (dashboardStatsInflight === null) {
-    dashboardStatsInflight = withTimeout(
+    let p: Promise<DashboardStats> | null = null;
+    p = withTimeout(
       readDashboardStats(),
       'dashboard stats',
       DASHBOARD_STATS_DRIVER_TIMEOUT_MS,
-    ).finally(() => {
-      dashboardStatsInflight = null;
-    });
+    )
+      .then((stats) => {
+        if (dashboardStatsInflight === p) {
+          dashboardStatsCache = {
+            stats,
+            expiresAt: Date.now() + DASHBOARD_STATS_TTL_MS,
+          };
+        }
+        return stats;
+      })
+      .finally(() => {
+        if (dashboardStatsInflight === p) {
+          dashboardStatsInflight = null;
+        }
+      });
+    dashboardStatsInflight = p;
   }
-  const stats = await dashboardStatsInflight;
-  dashboardStatsCache = {
-    stats,
-    expiresAt: Date.now() + DASHBOARD_STATS_TTL_MS,
-  };
-  return stats;
+  return dashboardStatsInflight;
 };
 
 /**

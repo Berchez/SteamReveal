@@ -917,6 +917,16 @@ describe('analytics db integration against real libSQL', () => {
       expect(await db.countInvitesSentSince('2999-01-01T00:00:00.000Z')).toBe(
         0,
       );
+
+      // Dropped invites also set sent_at, but must NEVER burn the daily cap.
+      const otherSteam = '76561198000000099';
+      await db.createWatchRequest(otherSteam);
+      await db.enqueueEvent(otherSteam, 'invite');
+      const [droppedClaim] = await db.claimNextQueuedEvents('invite', 10);
+      expect(await db.markEventDropped(droppedClaim.id)).toBe(true);
+      expect(await db.countInvitesSentSince('2000-01-01T00:00:00.000Z')).toBe(
+        1,
+      );
     });
 
     it('collapses sequential duplicate invites while one is still open', async () => {

@@ -4,7 +4,10 @@ import { randomBytes } from 'crypto';
 import { errorResponse } from '@/lib/apiError';
 import { createRateLimiter, getRequestIp } from '@/lib/rateLimit';
 import { buildSteamLoginUrl, isSafeNextPath } from '@/lib/watch/steamOpenId';
-import { WATCH_OAUTH_STATE_COOKIE } from '@/lib/watch/sessionCookie';
+import {
+  oauthStateCookieOptions,
+  WATCH_OAUTH_STATE_COOKIE,
+} from '@/lib/watch/sessionCookie';
 
 export const runtime = 'nodejs';
 
@@ -54,11 +57,9 @@ export async function GET(req: Request) {
     realm: url.origin,
   });
   const response = NextResponse.redirect(loginUrl, 302);
+  response.headers.set('Cache-Control', 'no-store');
   response.cookies.set(WATCH_OAUTH_STATE_COOKIE, state, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
+    ...oauthStateCookieOptions(),
     maxAge: STATE_COOKIE_MAX_AGE_SECONDS,
   });
   return response;

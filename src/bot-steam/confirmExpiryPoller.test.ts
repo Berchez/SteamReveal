@@ -7,6 +7,7 @@ import {
   pollConfirmExpiryOnce,
   startConfirmExpiryPoller,
 } from './confirmExpiryPoller';
+import { resetBotPassErrorCountsForTests } from './transientError';
 
 const STEAM_A = '76561198000000001';
 const STEAM_B = '76561198000000002';
@@ -218,5 +219,43 @@ describe('startConfirmExpiryPoller', () => {
     expect(() =>
       startConfirmExpiryPoller({ chat, ...rest, pollIntervalMs: 0 }),
     ).toThrow(/interval/);
+  });
+
+  it('preserves consecutive transient failure streak across skipped ticks', async () => {
+    resetBotPassErrorCountsForTests();
+    jest.useFakeTimers();
+    const dal = makeDal();
+    const { chat, ...rest } = baseOptions(dal);
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    let connected = true;
+    dal.listExpiredUnnoticedConfirms.mockRejectedValue(
+      new Error('fetch failed'),
+    );
+
+    const handle = startConfirmExpiryPoller({
+      chat,
+      ...rest,
+      logger,
+      pollIntervalMs: 60000,
+      isConnected: () => connected,
+    });
+    try {
+      await jest.advanceTimersByTimeAsync(240000);
+      expect(logger.warn).toHaveBeenCalledTimes(4);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      connected = false;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      connected = true;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('escalated'),
+      );
+    } finally {
+      handle.stop();
+      jest.useRealTimers();
+    }
   });
 });

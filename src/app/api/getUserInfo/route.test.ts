@@ -38,6 +38,15 @@ describe('POST /api/getUserInfo', () => {
     jest.clearAllMocks();
   });
 
+  it('returns 400 if body is not a plain object (null, array, primitive)', async () => {
+    for (const badBody of [null, [], 'target', 123]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await POST(makeReq(badBody, '10.1.1.1'));
+      expect(res.status).toBe(400);
+    }
+    expect(mockResolve).not.toHaveBeenCalled();
+  });
+
   it('returns 400 if target is missing', async () => {
     // Was asserting 500 here — that was Bug #1 from the ticket (invalid
     // client input incorrectly reported as a server error). The route now

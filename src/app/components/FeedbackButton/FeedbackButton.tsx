@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import { useTranslations } from 'next-intl';
@@ -15,8 +15,39 @@ function FeedbackButton() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const translator = useTranslations('feedback');
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    clearCloseTimer();
+    setOpen(false);
+    setSuccess(false);
+  }, [clearCloseTimer]);
+
+  useEffect(() => clearCloseTimer, [clearCloseTimer]);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.repeat) {
+        handleClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, handleClose]);
 
   async function submitFeedback() {
     if (!message.trim()) return;
@@ -37,7 +68,9 @@ function FeedbackButton() {
       setSuccess(true);
       setMessage('');
 
-      setTimeout(() => {
+      clearCloseTimer();
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
         setOpen(false);
         setSuccess(false);
       }, 1600);
@@ -68,7 +101,9 @@ function FeedbackButton() {
       {/* Open button */}
       <button
         onClick={() => {
+          clearCloseTimer();
           setError(null);
+          setSuccess(false);
           setOpen(true);
         }}
         type="button"
@@ -93,6 +128,9 @@ function FeedbackButton() {
               exit={{ opacity: 0 }}
             >
               <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="feedback-dialog-title"
                 className="
                   relative w-full max-w-lg
                   bg-[#1f1f2e]
@@ -107,7 +145,7 @@ function FeedbackButton() {
               >
                 {/* Close */}
                 <button
-                  onClick={() => setOpen(false)}
+                  onClick={handleClose}
                   type="button"
                   className="
                     absolute right-5 top-5
@@ -120,7 +158,10 @@ function FeedbackButton() {
                 </button>
 
                 {/* Title */}
-                <h3 className="text-2xl font-semibold text-purple-300 mb-2">
+                <h3
+                  id="feedback-dialog-title"
+                  className="text-2xl font-semibold text-purple-300 mb-2"
+                >
                   {translator('title')}
                 </h3>
 
@@ -133,6 +174,7 @@ function FeedbackButton() {
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder={translator('placeholder')}
+                  aria-label={translator('placeholder')}
                   disabled={loading}
                   maxLength={1800}
                   className="
@@ -154,6 +196,7 @@ function FeedbackButton() {
                       key={tType}
                       onClick={() => setType(tType)}
                       type="button"
+                      aria-pressed={type === tType}
                       className={`
                         px-5 py-2 rounded-full text-sm font-medium transition
                         ${
@@ -171,7 +214,7 @@ function FeedbackButton() {
                 {/* Actions */}
                 <div className="flex justify-end gap-4 mt-12">
                   <button
-                    onClick={() => setOpen(false)}
+                    onClick={handleClose}
                     disabled={loading}
                     type="button"
                     className="text-gray-400 hover:text-gray-300 text-base"
@@ -194,11 +237,15 @@ function FeedbackButton() {
                   </button>
                 </div>
 
-                {error && <p className="text-sm text-red-400 mt-4">{error}</p>}
+                {error && (
+                  <p role="alert" className="text-sm text-red-400 mt-4">
+                    {error}
+                  </p>
+                )}
 
                 {/* Success */}
                 {success && (
-                  <p className="text-sm text-green-400 mt-4">
+                  <p role="status" className="text-sm text-green-400 mt-4">
                     {translator('success')}
                   </p>
                 )}

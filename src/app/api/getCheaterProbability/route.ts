@@ -38,9 +38,7 @@ if (!steamApiKey) {
 }
 const steam = new SteamAPI(steamApiKey ?? '');
 
-const { CHEATER_AI_API_BASE } = process.env;
-
-const FIVE_MINS_IN_MS = 5 * 60 * 1000;
+const PREDICT_TIMEOUT_MS = 30_000;
 const STEAM_CALL_TIMEOUT_MS = 8000;
 
 // This is the most expensive route in the project (multiple Steam calls +
@@ -69,8 +67,14 @@ export async function POST(req: Request) {
   let body;
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+    }
 
-    const { closeFriends, target } = body;
+    const { closeFriends, target } = body as {
+      closeFriends?: unknown;
+      target?: unknown;
+    };
 
     // Reject oversized/malformed payloads before touching Steam API at
     // all.
@@ -98,6 +102,19 @@ export async function POST(req: Request) {
     // they reach getBannedFriendsScore / calcBansWeight downstream.
     if (!closeFriends.every(isValidCloseFriendItem)) {
       return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+    }
+
+    const cheaterAiApiBase = process.env.CHEATER_AI_API_BASE?.trim() ?? '';
+    if (!cheaterAiApiBase) {
+      logRouteError(
+        'getCheaterProbability',
+        new Error('CHEATER_AI_API_BASE is not configured.'),
+      );
+      return errorResponse(
+        'Prediction service is temporarily unavailable.',
+        503,
+        'UPSTREAM_ERROR',
+      );
     }
 
     const targetSteamId = await withTimeout(
@@ -223,8 +240,16 @@ export async function POST(req: Request) {
     const { score: bannedFriendsScore, bannedFriendsDetails } =
       bannedFriendsResult;
 
-    const accountAge = getAccountAge(userSummary as UserSummary);
-    const accountAgeMonths = getAccountAgeMonths(userSummary as UserSummary);
+    const validUserSummary =
+      userSummary && !Array.isArray(userSummary)
+        ? (userSummary as UserSummary)
+        : undefined;
+    const accountAge = validUserSummary
+      ? getAccountAge(validUserSummary)
+      : undefined;
+    const accountAgeMonths = validUserSummary
+      ? getAccountAgeMonths(validUserSummary)
+      : undefined;
 
     // Built by explicit field name (CS_STATS_FIELD_ORDER), not
     // Object.values(csStats) — see utils/csStats/index.ts for why. If
@@ -275,18 +300,31 @@ export async function POST(req: Request) {
       gcActive: platformBanResult.gcActive ?? false,
     };
 
+    const cleanedBase = cheaterAiApiBase.replace(/\/+$/, '');
     const flaskResponse = await axios.post(
-      `${CHEATER_AI_API_BASE}/predict`,
+      `${cleanedBase}/predict`,
       { features },
       {
         headers: {
           'Content-Type': 'application/json',
         },
-        timeout: FIVE_MINS_IN_MS,
+        timeout: PREDICT_TIMEOUT_MS,
       },
     );
 
-    const { probability } = flaskResponse.data;
+    const probability = flaskResponse?.data?.probability;
+    if (typeof probability !== 'number' || !Number.isFinite(probability)) {
+      logRouteError(
+        'getCheaterProbability',
+        new Error('Invalid probability returned by prediction model.'),
+        { probability },
+      );
+      return errorResponse(
+        'Invalid response from prediction model.',
+        502,
+        'UPSTREAM_ERROR',
+      );
+    }
 
     // External-platform bans are strong, deterministic signals that the ML
     // model wasn't trained on, so we adjust the model's probability directly

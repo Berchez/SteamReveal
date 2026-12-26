@@ -58,6 +58,60 @@ describe('POST /api/getCloseFriends — request validation', () => {
     expect(res.status).toBe(400);
   });
 
+  it('returns 400 if body is not a plain object (null, array, primitive)', async () => {
+    for (const badBody of [null, [], 'target', 123]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await POST(makeRequest(badBody));
+      expect(res.status).toBe(400);
+    }
+    expect(mockResolve).not.toHaveBeenCalled();
+  });
+
+  it('returns 200 with [] when getUserFriends returns a non-array (Array.isArray runs before slice)', async () => {
+    mockGetUserFriends.mockResolvedValueOnce(null);
+
+    const res = await POST(makeRequest({ target: 'target-user' }));
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.closeFriends).toEqual([]);
+    expect(mockGetUserSummary).not.toHaveBeenCalled();
+  });
+
+  it('bounds getFriendsOfFriends concurrency to at most 12 in-flight requests', async () => {
+    const friends = Array.from({ length: 30 }, (_, i) => ({
+      steamID: `7656119800000${String(i).padStart(4, '0')}`,
+      friendedTimestamp: 1,
+      relationship: 'friend',
+    }));
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    mockGetUserFriends.mockImplementation((id: string) => {
+      if (id === '76561198000000000') {
+        return Promise.resolve(friends);
+      }
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          inFlight -= 1;
+          resolve([]);
+        }, 5);
+      });
+    });
+    mockGetUserSummary.mockImplementation((ids: string[]) =>
+      Promise.resolve(ids.map((id) => ({ steamID: id, nickname: id }))),
+    );
+
+    const res = await POST(makeRequest({ target: 'target-user' }));
+
+    expect(res.status).toBe(200);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(12);
+  });
+
   it('returns 500 and handles SteamAPI errors gracefully', async () => {
     mockResolve.mockRejectedValueOnce(new Error('API Error'));
     const res = await POST(makeRequest({ target: 'target-user' }));

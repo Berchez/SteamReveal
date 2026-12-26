@@ -15,6 +15,7 @@ import redactBodyForLog from '@/app/api/analytics/redactBody';
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 30;
+const MAX_ANTI_LOOP_TOKEN_LENGTH = 128;
 const writeRateLimiter = createRateLimiter(
   RATE_LIMIT_WINDOW_MS,
   RATE_LIMIT_MAX,
@@ -124,7 +125,11 @@ export async function POST(req: Request) {
     // server-issued secret. Deliberately silent on failure (no log):
     // stale/double-clicked links are normal user behavior, not errors.
     const antiLoopToken = body?.antiLoopToken;
-    if (typeof antiLoopToken === 'string' && antiLoopToken !== '') {
+    if (
+      typeof antiLoopToken === 'string' &&
+      antiLoopToken.length > 0 &&
+      antiLoopToken.length <= MAX_ANTI_LOOP_TOKEN_LENGTH
+    ) {
       // Fail-open by design: loop suppression is a secondary feature —
       // a sick DB must degrade to "record normally", never 500 a plain
       // search. (Same contract as the notify hook's defensive .catch

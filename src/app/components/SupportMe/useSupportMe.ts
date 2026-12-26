@@ -1,31 +1,42 @@
 import { useCallback, useState } from 'react';
 
+const readSupportMeCount = (): number | null => {
+  try {
+    const count = localStorage.getItem('supportMeVisitCount');
+    const parsed = count ? parseInt(count, 10) : 0;
+    return Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    // Storage blocked (SecurityError) or unavailable: degrade silently.
+    return null;
+  }
+};
+
+const writeSupportMeCount = (value: number): void => {
+  try {
+    localStorage.setItem('supportMeVisitCount', value.toString());
+  } catch {
+    // Storage blocked (SecurityError) or full (QuotaExceededError): no-op.
+  }
+};
+
 const useSupportMe = () => {
   const [showSupportMe, setShowSupportMe] = useState(false);
 
-  const getCurrentCount = useCallback(() => {
-    const count = localStorage.getItem('supportMeVisitCount');
-    return count ? parseInt(count, 10) : 0;
+  const handleShowSupportMe = useCallback((value: number) => {
+    const current = readSupportMeCount();
+    if (current === null) {
+      return;
+    }
+    const updated = current + value;
+    if (updated >= 10) {
+      setShowSupportMe(true);
+      return;
+    }
+    writeSupportMeCount(updated);
   }, []);
 
-  const handleShowSupportMe = useCallback(
-    (value: number) => {
-      const current = getCurrentCount();
-      const updated = current + value;
-      if (updated >= 10) {
-        setShowSupportMe(true);
-        return;
-      }
-      localStorage.setItem('supportMeVisitCount', updated.toString());
-    },
-    [getCurrentCount],
-  );
-
   const onCloseSupportMe = useCallback((supportMeVisitCountToSet = 0) => {
-    localStorage.setItem(
-      'supportMeVisitCount',
-      supportMeVisitCountToSet.toString(),
-    );
+    writeSupportMeCount(supportMeVisitCountToSet);
     setShowSupportMe(false);
   }, []);
 

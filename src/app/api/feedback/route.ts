@@ -41,8 +41,12 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = (await req.json()) as FeedbackBody;
-    const { message, type, page, language, userAgent } = body;
+    const rawBody: unknown = await req.json();
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+    }
+    const { message, type, page, language, userAgent } =
+      rawBody as FeedbackBody;
 
     if (!message || typeof message !== 'string' || !message.trim()) {
       return errorResponse('Invalid message.', 400, 'INVALID_REQUEST');

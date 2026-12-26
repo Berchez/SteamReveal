@@ -1,3 +1,4 @@
+import { useTranslations } from 'next-intl';
 import React, { useState } from 'react';
 import { hasSelfDeclaredLocation } from './LocationCard';
 
@@ -26,6 +27,7 @@ function LocationCardSkeleton({
 }: {
   providedLocation?: ProvidedLocation;
 }) {
+  const translator = useTranslations('LocationCard');
   const glassmorphism =
     'bg-purple-900 rounded-xl bg-clip-padding backdrop-filter backdrop-blur-sm bg-opacity-20 border border-gray-100/50';
   // targetInfoJson USUALLY resolves fully before this skeleton ever gets a
@@ -78,7 +80,7 @@ function LocationCardSkeleton({
           className="flex gap-x-5 mb-3 font-semibold text-lg flex-wrap"
           data-testid="location-skeleton-provided"
         >
-          Provided by user
+          {translator('providedByUser')}
           <div className="flex items-center gap-x-2 flex-wrap">
             {lockedProvided.countryCode && (
               <img
@@ -101,9 +103,9 @@ function LocationCardSkeleton({
             className="flex md:items-center md:justify-between md:flex-row flex-col mb-2 animate-pulse"
             key={skeletonKey}
           >
-            <div className="flex items-center gap-x-2">
-              <div className="w-6 h-4 bg-gray-500" />
-              <div className="w-80 h-4 bg-gray-500 rounded-md" />
+            <div className="flex items-center gap-x-2 min-w-0 flex-1">
+              <div className="w-6 h-4 shrink-0 bg-gray-500" />
+              <div className="w-full max-w-80 min-w-0 flex-1 h-4 bg-gray-500 rounded-md" />
             </div>
             <div className="flex gap-x-1 mt-2">
               <div className="w-12 h-4 bg-gray-500 rounded-md" />

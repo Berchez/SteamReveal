@@ -369,4 +369,43 @@ describe('deleteSearchesByIds (real in-memory engine)', () => {
     expect(await countTable(db, 'searches')).toBe(1);
     db.close();
   });
+
+  it('treats ban_watch_subscriptions and login_popup_events as documented audit survivors', async () => {
+    const db = createClient({ url: 'file::memory:' });
+    await seedTwoSearches(db, false);
+    await db.execute(
+      'CREATE TABLE ban_watch_subscriptions (id INTEGER PRIMARY KEY, search_id TEXT)',
+    );
+    await db.execute(
+      'CREATE TABLE login_popup_events (id INTEGER PRIMARY KEY, search_id TEXT)',
+    );
+    await db.execute(
+      "INSERT INTO ban_watch_subscriptions (search_id) VALUES ('s1')",
+    );
+    await db.execute(
+      "INSERT INTO login_popup_events (search_id) VALUES ('s1')",
+    );
+
+    const { deleted } = await deleteSearchesByIds(db, ['s1']);
+    expect(deleted).toBe(1);
+    expect(await countTable(db, 'ban_watch_subscriptions')).toBe(1);
+    expect(await countTable(db, 'login_popup_events')).toBe(1);
+    db.close();
+  });
+
+  it('escapes double quotes in unknown table names during the drift probe', async () => {
+    const db = createClient({ url: 'file::memory:' });
+    await seedTwoSearches(db, false);
+    await db.execute(
+      'CREATE TABLE "weird""audit" (id INTEGER PRIMARY KEY, search_id TEXT NOT NULL)',
+    );
+    await db.execute(
+      'INSERT INTO "weird""audit" (search_id) VALUES (\'s1\')',
+    );
+
+    await expect(deleteSearchesByIds(db, ['s1'])).rejects.toThrow(
+      /weird"audit/,
+    );
+    db.close();
+  });
 });

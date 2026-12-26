@@ -51,9 +51,11 @@ jest.mock('steamapi', () => {
 
 // withTimeout duplicated the call; make it identity so the mocked SteamAPI
 // drives the outcome without an 8s race timer lingering in tests.
+const mockWithTimeout = jest.fn((fn: Promise<unknown>) => fn);
 jest.mock('@/lib/withTimeout', () => ({
   __esModule: true,
-  default: (fn: Promise<unknown>) => fn,
+  default: (...args: unknown[]) =>
+    mockWithTimeout(...(args as [Promise<unknown>])),
   SteamCallTimeoutError: class extends Error {},
 }));
 
@@ -244,5 +246,23 @@ describe('getPlayerProfile — SSR isCSActive enrichment', () => {
     expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
 
     consoleErrorSpy.mockRestore();
+  });
+
+  it('wraps steam.resolve and steam.getUserSummary in withTimeout(8000)', async () => {
+    mockWithTimeout.mockClear();
+    setOwnedGames(async () => []);
+
+    const result = await getPlayerProfile('player-a');
+    expect(result?.steamID).toBe('111');
+    expect(mockWithTimeout).toHaveBeenCalledWith(
+      expect.any(Promise),
+      'getPlayerProfile: steam.resolve',
+      8_000,
+    );
+    expect(mockWithTimeout).toHaveBeenCalledWith(
+      expect.any(Promise),
+      'getPlayerProfile: steam.getUserSummary',
+      8_000,
+    );
   });
 });

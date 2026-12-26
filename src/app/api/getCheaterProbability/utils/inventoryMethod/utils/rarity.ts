@@ -11,6 +11,8 @@ export const rarityWeights: Record<string, number> = {
 };
 
 export const getItemRarity = (item: SteamItem): string => {
+  if (typeof item?.type !== 'string') return 'Other';
+
   const type = item.type.toLowerCase();
 
   if (type.includes('contraband') || type.includes('exceedingly rare'))

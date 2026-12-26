@@ -2,9 +2,11 @@ import SteamAPI from 'steamapi';
 import { BannedFriendDetail } from '@/@types/cheaterDataType';
 import { closeFriendsDataIWant } from '@/@types/closeFriendsDataIWant';
 import getSteamApiKey from '@/lib/getSteamApiKey';
+import withTimeout from '@/lib/withTimeout';
 import calcBansWeight from './utils/calcBansWeight';
 
 const steam = new SteamAPI(getSteamApiKey() ?? '');
+const STEAM_CALL_TIMEOUT_MS = 8_000;
 
 const getBannedFriendsScore = async (
   closeFriends: closeFriendsDataIWant[],
@@ -15,7 +17,11 @@ const getBannedFriendsScore = async (
 
   try {
     const steamIDs = closeFriends.map((f) => f.friend.steamID);
-    const bansInfo = await steam.getUserBans(steamIDs);
+    const bansInfo = await withTimeout(
+      steam.getUserBans(steamIDs),
+      'bannedFriends:getUserBans',
+      STEAM_CALL_TIMEOUT_MS,
+    );
     const bansArray = Array.isArray(bansInfo) ? bansInfo : [bansInfo];
 
     const bannedFriendsDetails: BannedFriendDetail[] = [];
@@ -30,12 +36,15 @@ const getBannedFriendsScore = async (
       const weight = calcBansWeight(ban, friendData.count);
       bansScoreArr.push(weight);
 
+      const hasEconomyBan =
+        typeof ban.economyBan === 'string' && ban.economyBan !== 'none';
+
       // If there are any bans, add to details
       if (
         ban.vacBans > 0 ||
         ban.gameBans > 0 ||
         ban.communityBanned ||
-        ban.economyBan !== 'none'
+        hasEconomyBan
       ) {
         bannedFriendsDetails.push({
           nickname: friendData.friend.nickname,
@@ -56,8 +65,9 @@ const getBannedFriendsScore = async (
     }
 
     const sum = bansScoreArr.reduce((acc, score) => acc + score, 0);
+    const average = sum / bansScoreArr.length;
     return {
-      score: sum / bansScoreArr.length,
+      score: Number.isFinite(average) ? average : 0,
       bannedFriendsDetails,
     };
   } catch (err) {

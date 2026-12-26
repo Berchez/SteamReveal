@@ -29,6 +29,7 @@ function WelcomeText() {
           preserveAspectRatio="xMidYMid"
           className="self-end md:w-[40px] md:h-[40px] w-[30px] h-[30px]"
           role="img"
+          aria-hidden="true"
         >
           <g>
             <path

@@ -123,6 +123,13 @@ describe('GET /api/auth/steam/callback', () => {
     expect(res.status).toBe(302);
     // Repeat login (activated=false): no one-shot param on the landing.
     expect(res.headers.get('location')).toBe(`${BASE}/pt/watch`);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(verifySteamAssertion).toHaveBeenCalledWith(expect.any(Object), {
+      origin: BASE,
+      pathname: '/api/auth/steam/callback',
+      state: STATE,
+      next: '/pt/watch',
+    });
     expect(isBotFriend).toHaveBeenCalledTimes(1);
     expect(isBotFriend).toHaveBeenCalledWith('test-api-key', BOT, STEAM);
     // One call carries steamId + destination + log scope (the helper owns
@@ -134,10 +141,13 @@ describe('GET /api/auth/steam/callback', () => {
       '/pt/watch',
       'steamCallback',
     );
-    // Single-use nonce: consumed on success…
-    expect(res.headers.get('set-cookie')).toContain(
-      'steamreveal_oauth_state=;',
-    );
+    // Single-use nonce: consumed on success with matching cookie attributes…
+    const clearedCookie = res.headers.get('set-cookie') ?? '';
+    expect(clearedCookie).toContain('steamreveal_oauth_state=;');
+    expect(clearedCookie).toContain('HttpOnly');
+    expect(clearedCookie).toMatch(/SameSite=lax/i);
+    expect(clearedCookie).toContain('Path=/');
+    expect(clearedCookie).toContain('Max-Age=0');
   });
 
   it('first login (activated=true): lands with the one-shot watch param', async () => {
@@ -179,6 +189,40 @@ describe('GET /api/auth/steam/callback', () => {
     expect(noCookie.headers.get('location')).toBe(
       `${BASE}/pt/watch?auth=error`,
     );
+
+    expect(verifySteamAssertion).not.toHaveBeenCalled();
+    expect(isBotFriend).not.toHaveBeenCalled();
+    expect(completeProvenLogin).not.toHaveBeenCalled();
+  });
+
+  it('rejects duplicate openid.*, state, or next query keys before touching Steam', async () => {
+    const duplicateCases = [
+      {
+        url: `${callbackUrl()}&state=${STATE}&openid.claimed_id=https%3A%2F%2Fsteamcommunity.com%2Fopenid%2Fid%2F76561198000000002`,
+        expectedLocation: `${BASE}/pt/watch?auth=error`,
+      },
+      {
+        url: `${callbackUrl()}&state=${STATE}&state=other`,
+        expectedLocation: `${BASE}/pt/watch?auth=error`,
+      },
+      {
+        url: `${callbackUrl()}&state=${STATE}&next=/en/watch`,
+        expectedLocation: `${BASE}/?auth=error`,
+      },
+    ];
+
+    for (let i = 0; i < duplicateCases.length; i += 1) {
+      const { url, expectedLocation } = duplicateCases[i];
+      // eslint-disable-next-line no-await-in-loop
+      const res = await GET(new Request(url));
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(expectedLocation);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const cleared = res.headers.get('set-cookie') ?? '';
+      expect(cleared).toContain('steamreveal_oauth_state=;');
+      expect(cleared).toContain('HttpOnly');
+      expect(cleared).toMatch(/SameSite=lax/i);
+    }
 
     expect(verifySteamAssertion).not.toHaveBeenCalled();
     expect(isBotFriend).not.toHaveBeenCalled();

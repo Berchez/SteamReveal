@@ -65,62 +65,121 @@ const findDataFile = (): string | null => {
   return null;
 };
 
-type ChunkResult = {
-  /** Records in this chunk whose statements were assembled without a JS error. */
-  assembled: number;
+export const MAX_BATCH_STATEMENTS = 500;
+
+export type MigrateRecordsResult = {
+  /** Records whose batch committed successfully. */
+  migrated: number;
   /** Records skipped during statement assembly (reported individually). */
   skipped: number;
-  /** True if db.batch() rejected the chunk (DB-level constraint failure). */
-  batchFailed: boolean;
+  /** Number of db.batch() flushes that rejected (DB-level constraint failure). */
+  chunkFailures: number;
 };
 
-// Migrates one chunk of records. Isolation has two layers, both documented in
-// the header comment of migrate-utils.buildStatements():
+type BatchClient = Pick<ReturnType<typeof createClient>, 'batch'>;
+
+const flushStatements = async (
+  db: BatchClient,
+  statements: Statement[],
+  recordCount: number,
+  startIndex: number,
+  endIndex: number,
+): Promise<{ migrated: number; batchFailed: boolean }> => {
+  try {
+    await db.batch(statements);
+    return { migrated: recordCount, batchFailed: false };
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(
+      `  CHUNK [${startIndex}..${endIndex}) FAILED in db.batch (${recordCount} record(s) not migrated): ${sanitizeError(err)}`,
+    );
+    return { migrated: 0, batchFailed: true };
+  }
+};
+
+// Migrates records by flushing db.batch() at record boundaries whenever the
+// accumulated statement count reaches MAX_BATCH_STATEMENTS (always allowing a
+// single record's full statement set in one atomic batch, even when that
+// record alone exceeds MAX_BATCH_STATEMENTS). Isolation has two layers:
 //   - Assembly errors (missing profile, unreadable shape) are caught per record
 //     here, so one bad legacy record can't abort the migration.
-//   - db.batch() is atomic, so a DB-level constraint failure (hand-imported
-//     data with values the JS-level guards can't see) still rolls back the
-//     whole chunk. That failure is caught here too: it's reported with the
-//     chunk's record range and the migration carries on, instead of dying for
-//     the rest of the dataset. The caller re-runs later once the data is fixed.
-// Closing over no loop variables (all passed as args) keeps airbnb's
-// no-loop-func happy — the chunk loop below stays index-driven.
-const migrateChunk = async (
-  db: ReturnType<typeof createClient>,
-  chunk: SearchRecord[],
-  startIndex: number,
-): Promise<ChunkResult> => {
-  const statements: Statement[] = [];
+//   - db.batch() is atomic, so a DB-level constraint failure rolls back only
+//     the current batch; it's logged with the record range and the migration
+//     carries on so the caller can fix and re-run idempotently.
+export const migrateRecords = async (
+  db: BatchClient,
+  records: SearchRecord[],
+  onProgress?: (stats: MigrateRecordsResult) => void,
+): Promise<MigrateRecordsResult> => {
+  let migrated = 0;
   let skipped = 0;
+  let chunkFailures = 0;
 
-  chunk.forEach((record, j) => {
+  let pendingStatements: Statement[] = [];
+  let pendingRecords = 0;
+  let pendingStartIndex = 0;
+
+  const flush = async (endIndex: number): Promise<void> => {
+    if (pendingStatements.length === 0) return;
+    const result = await flushStatements(
+      db,
+      pendingStatements,
+      pendingRecords,
+      pendingStartIndex,
+      endIndex,
+    );
+    migrated += result.migrated;
+    if (result.batchFailed) {
+      chunkFailures += 1;
+    }
+    pendingStatements = [];
+    pendingRecords = 0;
+    if (onProgress) {
+      onProgress({ migrated, skipped, chunkFailures });
+    }
+  };
+
+  for (let i = 0; i < records.length; i += 1) {
+    const record = records[i];
+    let recordStatements: Statement[];
     try {
-      statements.push(...buildStatements(record));
+      recordStatements = buildStatements(record);
     } catch (err) {
       skipped += 1;
       // eslint-disable-next-line no-console
       console.error(
-        `  SKIPPED record ${startIndex + j}${record?.id ? ` (id=${record.id})` : ''}: ${sanitizeError(err)}`,
+        `  SKIPPED record ${i}${record?.id ? ` (id=${record.id})` : ''}: ${sanitizeError(err)}`,
       );
+      // eslint-disable-next-line no-continue
+      continue;
     }
-  });
 
-  const assembled = chunk.length - skipped;
+    // Flush BEFORE adding this record if adding it would cross the cap and we
+    // already have accumulated records. A single record larger than the cap
+    // still runs atomically in its own batch.
+    if (
+      pendingStatements.length > 0 &&
+      pendingStatements.length + recordStatements.length > MAX_BATCH_STATEMENTS
+    ) {
+      // eslint-disable-next-line no-await-in-loop
+      await flush(i);
+    }
 
-  if (statements.length === 0) {
-    return { assembled: 0, skipped, batchFailed: false };
+    if (pendingRecords === 0) {
+      pendingStartIndex = i;
+    }
+    pendingStatements.push(...recordStatements);
+    pendingRecords += 1;
+
+    if (pendingStatements.length >= MAX_BATCH_STATEMENTS) {
+      // eslint-disable-next-line no-await-in-loop
+      await flush(i + 1);
+    }
   }
 
-  try {
-    await db.batch(statements);
-    return { assembled, skipped, batchFailed: false };
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(
-      `  CHUNK [${startIndex}..${startIndex + chunk.length}) FAILED in db.batch (${assembled} record(s) not migrated): ${sanitizeError(err)}`,
-    );
-    return { assembled: 0, skipped, batchFailed: true };
-  }
+  await flush(records.length);
+
+  return { migrated, skipped, chunkFailures };
 };
 
 async function main(): Promise<void> {
@@ -171,33 +230,15 @@ async function main(): Promise<void> {
   let exitCode = 0;
 
   try {
-    const BATCH_SIZE = 50;
-    let migrated = 0;
-    let combinedSkipped = 0;
-    let chunkFailures = 0;
+    await db.execute('PRAGMA foreign_keys = ON');
 
-    let i = 0;
-    while (i < records.length) {
-      const chunk = records.slice(i, i + BATCH_SIZE);
-      // Sequential on purpose: each chunk is one atomic batch, and running
-      // them in parallel would let statement memory grow unbounded with the
-      // dataset size while still being constrained by the same Turso rate
-      // limits. Bounded, ordered progress beats throughput here.
-      // eslint-disable-next-line no-await-in-loop
-      const result = await migrateChunk(db, chunk, i);
-
-      migrated += result.assembled;
-      combinedSkipped += result.skipped;
-      if (result.batchFailed) {
-        chunkFailures += 1;
-      }
-
-      // eslint-disable-next-line no-console
-      console.log(
-        `  migrated ${migrated}/${records.length}${combinedSkipped ? `, skipped ${combinedSkipped}` : ''}${chunkFailures ? `, failed chunk(s) ${chunkFailures}` : ''}`,
-      );
-      i += BATCH_SIZE;
-    }
+    const { migrated, skipped: combinedSkipped, chunkFailures } =
+      await migrateRecords(db, records, (progress) => {
+        // eslint-disable-next-line no-console
+        console.log(
+          `  migrated ${progress.migrated}/${records.length}${progress.skipped ? `, skipped ${progress.skipped}` : ''}${progress.chunkFailures ? `, failed chunk(s) ${progress.chunkFailures}` : ''}`,
+        );
+      });
 
     if (combinedSkipped > 0 || chunkFailures > 0) {
       // eslint-disable-next-line no-console
@@ -220,8 +261,10 @@ async function main(): Promise<void> {
   if (exitCode !== 0) process.exit(exitCode);
 }
 
-main().catch((err) => {
-  // eslint-disable-next-line no-console
-  console.error('Unexpected error:', sanitizeError(err));
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.error('Unexpected error:', sanitizeError(err));
+    process.exit(1);
+  });
+}

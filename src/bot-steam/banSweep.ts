@@ -171,11 +171,12 @@ const processTarget = async (
       }
       return result;
     }
-    await dal.markBanTargetChecked(targetSteamId, true);
-    result.transitioned = 1;
     const subs = await dal.listUnnotifiedBanSubscriptions(targetSteamId);
     // Sequential per-subscription awaits are intentional (same rationale
     // as the chat lanes: determinism over throughput at this volume).
+    // Fan out BEFORE marking last_known_banned = 1 so a transient DB error
+    // retries on the next sweep instead of permanently losing alerts
+    // (enqueueBanAlertForSubscription is idempotent on notified_at IS NULL).
     // eslint-disable-next-line no-restricted-syntax
     for (const sub of subs) {
       try {
@@ -199,8 +200,12 @@ const processTarget = async (
         });
       }
     }
+    if (result.errors.length === 0) {
+      await dal.markBanTargetChecked(targetSteamId, true);
+      result.transitioned = 1;
+    }
     logger.info(
-      `[WatchBot] ban detected: target=${targetSteamId} alerted=${subs.length}`,
+      `[WatchBot] ban detected: target=${targetSteamId} alerted=${result.alerted}`,
     );
     return result;
   }
@@ -360,8 +365,10 @@ export const startBanSweeper = (
   };
   const timer = setInterval(() => {
     pollOnce().then(
-      () => {
-        markBotPassHealthy('ban sweep pass failed');
+      (report) => {
+        if (!report.skipped) {
+          markBotPassHealthy('ban sweep pass failed');
+        }
       },
       (error: unknown) => {
         logBotPassError(logger, 'ban sweep pass failed', error);

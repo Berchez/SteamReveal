@@ -161,6 +161,45 @@ describe('resolveSiteNavState', () => {
     expect(String(consoleError.mock.calls[0][0])).toContain('[SiteNav]');
   });
 
+  it('bounds a stalled watch seed read with a timeout and degrades cleanly to cold open', async () => {
+    jest.useFakeTimers();
+    const prevDbUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'libsql://test.turso.io';
+    try {
+      resolveWatchSession.mockResolvedValue({
+        status: 'authenticated',
+        steamId: STEAM,
+      });
+      getSteamIdentity.mockResolvedValue({
+        nickname: 'AvatarUser',
+        avatarUrl: null,
+      });
+      getWatchStatus.mockImplementationOnce(() => new Promise(() => undefined));
+      getAccount.mockImplementationOnce(() => new Promise(() => undefined));
+
+      const pending = resolveSiteNavState(COOKIES as never);
+      await jest.advanceTimersByTimeAsync(3_000);
+
+      await expect(pending).resolves.toEqual({
+        steamId: STEAM,
+        nickname: 'AvatarUser',
+        avatarUrl: null,
+        initialWatch: null,
+      });
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(String(consoleError.mock.calls[0][0])).toContain(
+        'siteNav:readWatchSeed',
+      );
+    } finally {
+      if (prevDbUrl === undefined) {
+        delete process.env.DATABASE_URL;
+      } else {
+        process.env.DATABASE_URL = prevDbUrl;
+      }
+      jest.useRealTimers();
+    }
+  });
+
   it('fetches identity and the watch seed in parallel (slow avatar never blocks the seed)', async () => {
     resolveWatchSession.mockResolvedValue({
       status: 'authenticated',

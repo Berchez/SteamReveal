@@ -174,4 +174,30 @@ describe('isBotOnline', () => {
     await isBotOnline();
     expect(getBotHeartbeatMock).toHaveBeenCalledTimes(2);
   });
+
+  it('bounds a stalled Turso heartbeat read with a timeout (fails open and clears inFlight)', async () => {
+    jest.useFakeTimers();
+    try {
+      getBotHeartbeatMock.mockImplementationOnce(
+        () => new Promise(() => undefined),
+      );
+
+      const pending = isBotOnline();
+      await jest.advanceTimersByTimeAsync(3_000);
+      await expect(pending).resolves.toBe(true);
+
+      // inFlight must be cleared so a subsequent read after memo reset
+      // actually hits the DAL instead of sticking on the timed-out promise.
+      clearBotLivenessMemo();
+      getBotHeartbeatMock.mockResolvedValueOnce(
+        beat(
+          new Date(Date.now() - BOT_ONLINE_MAX_AGE_MS - 1000).toISOString(),
+        ),
+      );
+      await expect(isBotOnline()).resolves.toBe(false);
+      expect(getBotHeartbeatMock).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

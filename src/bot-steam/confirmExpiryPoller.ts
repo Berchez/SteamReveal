@@ -279,8 +279,10 @@ export const startConfirmExpiryPoller = (
   };
   const timer = setInterval(() => {
     pollOnce().then(
-      () => {
-        markBotPassHealthy('expiry scan pass failed');
+      (report) => {
+        if (!report.skippedPass) {
+          markBotPassHealthy('expiry scan pass failed');
+        }
       },
       (error: unknown) => {
         logBotPassError(logger, 'expiry scan pass failed', error);

@@ -15,6 +15,7 @@ import {
 } from '@/app/templates/Home/shared/analytics/homeAnalyticsUtils';
 
 const steam = new SteamAPI(getSteamApiKey() ?? '');
+const STEAM_CALL_TIMEOUT_MS = 8_000;
 
 const getPlayerProfile = cache(
   async (target: string): Promise<EnrichedUserSummary | undefined> => {
@@ -50,7 +51,11 @@ const getPlayerProfile = cache(
         return undefined;
       }
 
-      const steamId = await steam.resolve(target);
+      const steamId = await withTimeout(
+        steam.resolve(target),
+        'getPlayerProfile: steam.resolve',
+        STEAM_CALL_TIMEOUT_MS,
+      );
       // Parallelize the two Steam calls so the SSR path isn't a serial chain
       // (resolve → getUserSummary → getUserOwnedGames). The owned-games call
       // is capped by a short dedicated timeout (CS_ACTIVE_ENRICHMENT_TIMEOUT_MS)
@@ -90,7 +95,11 @@ const getPlayerProfile = cache(
         return null;
       });
 
-      const profile = await steam.getUserSummary(steamId);
+      const profile = await withTimeout(
+        steam.getUserSummary(steamId),
+        'getPlayerProfile: steam.getUserSummary',
+        STEAM_CALL_TIMEOUT_MS,
+      );
       const resolved = Array.isArray(profile) ? profile[0] : profile;
       if (!resolved) {
         return undefined;

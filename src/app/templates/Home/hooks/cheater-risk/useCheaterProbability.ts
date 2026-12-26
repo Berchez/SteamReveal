@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { toast } from 'react-toastify';
@@ -80,14 +81,23 @@ const useCheaterProbability = ({
   const closeFriendsJsonRef = useRef(closeFriendsJson);
   closeFriendsJsonRef.current = closeFriendsJson;
 
+  const cheaterReportTranslator = useTranslations('CheaterReport');
+  const reportFailedToLoadRef = useRef(
+    cheaterReportTranslator('reportFailedToLoad'),
+  );
+  reportFailedToLoadRef.current = cheaterReportTranslator('reportFailedToLoad');
+
   // Guards against starting a second /api/getCheaterProbability request for
-  // the SAME target while one is already in flight (the prefetch is started by
-  // an effect AND can be triggered again by identity churn, or by the click
-  // safety-net, before the first resolves). Scoped to the target so a request
-  // for a *previous* player never blocks the prefetch of the current one: once
-  // the user navigates to B, B's fetch is allowed to run even if A's is still
-  // pending (A's stale result is discarded by the run-guard anyway).
-  const inFlightTargetRef = useRef<string | null>(null);
+  // the SAME target within the SAME run while one is already in flight (the
+  // prefetch is started by an effect AND can be triggered again by identity
+  // churn, or by the click safety-net, before the first resolves). Scoped to
+  // `{ runId, target }` so a still-pending request from an earlier run (e.g.
+  // A -> B -> A while run 1 for A is still in flight) never blocks the fresh
+  // run's fetch or releases its lock when the stale request settles.
+  const inFlightTargetRef = useRef<{
+    runId: number | null;
+    target: string;
+  } | null>(null);
 
   // Whether the last cheater fetch for the current target FAILED (network /
   // provider 429 / other). Distinct from "no data yet": the report shows an
@@ -105,7 +115,10 @@ const useCheaterProbability = ({
       if (!target) {
         return null;
       }
-      if (inFlightTargetRef.current === target) {
+      if (
+        inFlightTargetRef.current?.target === target &&
+        inFlightTargetRef.current?.runId === runId
+      ) {
         return null;
       }
       // Defensive: never run the expensive/probability request while the
@@ -117,7 +130,7 @@ const useCheaterProbability = ({
         return null;
       }
 
-      inFlightTargetRef.current = target;
+      inFlightTargetRef.current = { runId, target };
 
       try {
         setIsLoading((prev) => ({ ...prev, cheaterReport: true }));
@@ -193,7 +206,7 @@ const useCheaterProbability = ({
           // auto-prefetch must stay silent — showing an error toast for a
           // resource the user never asked for is noise. Always log either way.
           if (!silent) {
-            toast.error('Failed to calculate cheater probability');
+            toast.error(reportFailedToLoadRef.current);
           }
         }
 
@@ -202,9 +215,13 @@ const useCheaterProbability = ({
 
         return null;
       } finally {
-        // Only release the lock if it still references our target — a later
-        // fetch for a different (newer) player must keep its own lock intact.
-        if (inFlightTargetRef.current === target) {
+        // Only release the lock if it still references our target AND run —
+        // a later fetch for a different player or newer run must keep its own
+        // lock intact.
+        if (
+          inFlightTargetRef.current?.target === target &&
+          inFlightTargetRef.current?.runId === runId
+        ) {
           inFlightTargetRef.current = null;
         }
         if (isCurrentRun(runId)) {

@@ -251,6 +251,8 @@ export async function GET(req: Request) {
         // on the rendered profile links.
         'referrer-policy': 'no-referrer',
         'x-robots-tag': 'noindex, nofollow',
+        'content-security-policy':
+          "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
       },
     });
   } catch (error) {

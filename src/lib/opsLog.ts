@@ -144,7 +144,9 @@ export const formatOpsLine = (
   const cleanMessage = sanitizeError(
     singleLine(truncateString(message, PRE_SANITIZE_CHARS)),
   );
-  const flatContext = sanitizeError(singleLine(flattenContext(context)));
+  const flatContext = sanitizeError(
+    singleLine(truncateString(flattenContext(context), PRE_SANITIZE_CHARS)),
+  );
   return truncateString(
     `[${timestamp}] [${service}] ${level.toUpperCase()}: ${cleanMessage}${flatContext}`,
     MAX_LINE_CHARS,
@@ -368,9 +370,9 @@ const nextRolloverPath = (dayPath: string): string => {
 
 /** Size-triggered errors.log trim through tmp+rename (atomic for readers). */
 const trimErrorsFileIfOversized = (errorsPath: string): void => {
+  const tmpPath = `${errorsPath}.tmp-${process.pid}`;
   try {
     if (fs.statSync(errorsPath).size <= ERRORS_TRIM_TRIGGER_BYTES) return;
-    const tmpPath = `${errorsPath}.tmp-${process.pid}`;
     fs.writeFileSync(
       tmpPath,
       trimToTailBytes(
@@ -381,7 +383,13 @@ const trimErrorsFileIfOversized = (errorsPath: string): void => {
     );
     fs.renameSync(tmpPath, errorsPath);
   } catch {
-    // Best-effort: the untrimmed file is still complete and readable.
+    // Best-effort: remove any leftover tmp file on rename/write failure so
+    // stale sidecars do not linger; the untrimmed file stays complete.
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // tmpPath may not exist if stat/read failed before writeFileSync.
+    }
   }
 };
 

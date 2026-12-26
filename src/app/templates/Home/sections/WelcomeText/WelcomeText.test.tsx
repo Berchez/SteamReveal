@@ -26,13 +26,14 @@ describe('WelcomeText Template', () => {
     expect(screen.getByText('Welcome to')).toBeInTheDocument();
   });
 
-  it('renders the SteamReveal text and SVG', () => {
+  it('renders the SteamReveal text and decorative SVG hidden from assistive tech', () => {
     render(<WelcomeText />);
 
     expect(screen.getByText('SteamReveal')).toBeInTheDocument();
 
     const svg = screen.getByRole('img', { hidden: true });
     expect(svg).toBeInTheDocument();
+    expect(svg).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('renders the borders and layout correctly', () => {

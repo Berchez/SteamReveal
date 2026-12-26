@@ -74,6 +74,8 @@ describe('GET /api/watch/status', () => {
     const res = await GET(makeRequest());
 
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('vary')).toBe('Cookie');
     expect(await res.json()).toEqual({
       steamId: STEAM_ID,
       status: 'pending',
@@ -89,6 +91,8 @@ describe('GET /api/watch/status', () => {
     const res = await GET(makeRequest());
 
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('vary')).toBe('Cookie');
     expect(await res.json()).toEqual({
       steamId: STEAM_ID,
       status: 'active',
@@ -103,6 +107,8 @@ describe('GET /api/watch/status', () => {
     const res = await GET(makeRequest());
 
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('vary')).toBe('Cookie');
     expect(await res.json()).toEqual({
       steamId: STEAM_ID,
       status: 'none',
@@ -121,6 +127,8 @@ describe('GET /api/watch/status', () => {
     const res = await GET(makeRequest());
 
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('vary')).toBe('Cookie');
     expect(await res.json()).toEqual({
       steamId: STEAM_ID,
       status: 'none',
@@ -245,6 +253,8 @@ describe('GET /api/watch/status', () => {
 
     // Display-only garnish must not 500 the polling loop.
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('vary')).toBe('Cookie');
     expect(await res.json()).toEqual({
       steamId: STEAM_ID,
       status: 'pending',
@@ -259,6 +269,8 @@ describe('GET /api/watch/status', () => {
     const res = await GET(makeRequest());
 
     expect(res.status).toBe(401);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('vary')).toBe('Cookie');
     expect(await res.json()).toEqual(
       expect.objectContaining({
         error: expect.objectContaining({ code: 'UNAUTHENTICATED' }),

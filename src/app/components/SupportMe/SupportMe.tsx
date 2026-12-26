@@ -1,5 +1,5 @@
 import { useLocale, useTranslations } from 'next-intl';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useModalAnalytics } from '@/app/templates/Home/shared/analytics/useModalAnalytics';
 import { getClientCountry } from '@/lib/clientCountry';
@@ -24,12 +24,14 @@ const STEAM_TRADE_URL =
 
 export default function SupportMe({ onClose, dontAskAgain }: SupportMeProps) {
   const translator = useTranslations('SupportMe');
+  const feedbackTranslator = useTranslations('feedback');
   const locale = useLocale();
 
   const [isBrazil, setIsBrazil] = useState<boolean | null>(null);
 
   const [tab, setTab] = useState<'pix' | 'stripe' | 'steam'>('pix');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const country = getClientCountry();
@@ -51,6 +53,31 @@ export default function SupportMe({ onClose, dontAskAgain }: SupportMeProps) {
     { onClose, dontAskAgain, enabled: isBrazil !== null },
   );
 
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (isBrazil === null) {
+      return undefined;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.repeat) {
+        handleClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isBrazil, handleClose]);
+
   if (isBrazil === null) {
     return null;
   }
@@ -68,7 +95,13 @@ export default function SupportMe({ onClose, dontAskAgain }: SupportMeProps) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     } catch (err) {
       console.error('Clipboard error', err);
     }
@@ -76,10 +109,16 @@ export default function SupportMe({ onClose, dontAskAgain }: SupportMeProps) {
 
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="relative max-w-md w-full bg-[#1c1c28] rounded-xl border border-purple-500/40 px-8 py-8 text-center shadow-xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="support-me-title"
+        className="relative max-w-md w-full bg-[#1c1c28] rounded-xl border border-purple-500/40 px-8 py-8 text-center shadow-xl"
+      >
         {/* Close */}
         <button
           onClick={handleClose}
+          aria-label={feedbackTranslator('close')}
           className="absolute right-4 top-2 text-3xl text-purple-300 hover:text-purple-400"
           type="button"
         >
@@ -87,7 +126,10 @@ export default function SupportMe({ onClose, dontAskAgain }: SupportMeProps) {
         </button>
 
         {/* Title + Text */}
-        <h2 className="text-2xl text-purple-300 font-bold mb-2">
+        <h2
+          id="support-me-title"
+          className="text-2xl text-purple-300 font-bold mb-2"
+        >
           {translator('supportTitle')}
         </h2>
 

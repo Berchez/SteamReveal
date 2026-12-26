@@ -14,7 +14,10 @@ import {
   recordLoginFunnelStep,
 } from '@/lib/watch/completeLogin';
 import { savePendingLogin } from '@/lib/watch/pendingLogin';
-import { WATCH_OAUTH_STATE_COOKIE } from '@/lib/watch/sessionCookie';
+import {
+  oauthStateCookieOptions,
+  WATCH_OAUTH_STATE_COOKIE,
+} from '@/lib/watch/sessionCookie';
 import { isSafeNextPath, verifySteamAssertion } from '@/lib/watch/steamOpenId';
 import timingSafeEqualStrings from '@/lib/timingSafeEqualStrings';
 
@@ -83,11 +86,19 @@ export async function GET(req: Request) {
   }
 
   const url = new URL(req.url);
+  const hasDuplicateProtectedParam = Array.from(
+    new Set(url.searchParams.keys()),
+  ).some(
+    (key) =>
+      (key.startsWith('openid.') || key === 'state' || key === 'next') &&
+      url.searchParams.getAll(key).length > 1,
+  );
   const params: Record<string, string> = {};
   url.searchParams.forEach((value, key) => {
     params[key] = value;
   });
-  const rawNext = params.next;
+  const nextValues = url.searchParams.getAll('next');
+  const rawNext = nextValues.length === 1 ? nextValues[0] : undefined;
   const next = isSafeNextPath(rawNext) ? rawNext : '/';
   // Built with the URL API (never string-concatenated `?auth=error`):
   // robust even if a future `next` legitimately carries its own query.
@@ -103,14 +114,24 @@ export async function GET(req: Request) {
     waiting.searchParams.set('login', 'waiting');
     return waiting.toString();
   })();
-  const clearStateCookie = (response: NextResponse): NextResponse => {
+  const finalizeRedirect = (targetUrl: string): NextResponse => {
+    const response = NextResponse.redirect(targetUrl, 302);
+    response.headers.set('Cache-Control', 'no-store');
     response.cookies.set(WATCH_OAUTH_STATE_COOKIE, '', {
-      path: '/',
+      ...oauthStateCookieOptions(),
       maxAge: 0,
     });
     return response;
   };
-  const fail = () => clearStateCookie(NextResponse.redirect(failUrl, 302));
+  const fail = () => finalizeRedirect(failUrl);
+
+  if (hasDuplicateProtectedParam) {
+    logRouteError(
+      'steamCallback',
+      'Duplicate OpenID/auth query parameter rejected',
+    );
+    return fail();
+  }
 
   const stateCookie = cookies().get(WATCH_OAUTH_STATE_COOKIE)?.value ?? null;
   const stateParam = typeof params.state === 'string' ? params.state : null;
@@ -127,7 +148,12 @@ export async function GET(req: Request) {
   }
 
   try {
-    const steamId = await verifySteamAssertion(params);
+    const steamId = await verifySteamAssertion(params, {
+      origin: url.origin,
+      pathname: url.pathname,
+      state: stateParam,
+      next,
+    });
     if (steamId === null) {
       logRouteError('steamCallback', 'OpenID assertion rejected by Steam');
       return fail();
@@ -204,7 +230,7 @@ export async function GET(req: Request) {
       );
       await savePendingLogin(cookieStore, steamId, next);
       await funnelWaiting;
-      return clearStateCookie(NextResponse.redirect(waitingUrl, 302));
+      return finalizeRedirect(waitingUrl);
     }
     if (isFriend !== true) {
       logRouteError(
@@ -230,7 +256,7 @@ export async function GET(req: Request) {
     // under the single-state model (no pending ever exists), so this is
     // the only "your watch is live" signal for a fresh profile.
     if (activated) success.searchParams.set('watch', 'new');
-    return clearStateCookie(NextResponse.redirect(success.toString(), 302));
+    return finalizeRedirect(success.toString());
   } catch (error) {
     logRouteError('steamCallback', sanitizeError(error));
     return fail();

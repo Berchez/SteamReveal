@@ -73,10 +73,9 @@ export const startHeartbeat = (options: {
       steamId: status.steamId,
     };
     ensureParentDir(options.filePath);
-    fs.writeFileSync(
-      options.filePath,
-      `${JSON.stringify(payload, null, 2)}\n`,
-    );
+    const tmpPath = `${options.filePath}.tmp-${process.pid}`;
+    fs.writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`);
+    fs.renameSync(tmpPath, options.filePath);
   };
 
   const timer = setInterval(() => {

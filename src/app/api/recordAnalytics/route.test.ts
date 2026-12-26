@@ -37,11 +37,12 @@ jest.mock('@/lib/rateLimit', () => {
   };
 });
 
-const { recordSearch, consumeAntiLoopToken } = jest.requireMock(
+const { recordSearch, consumeAntiLoopToken, hashAntiLoopToken } = jest.requireMock(
   '@/lib/analytics/db',
 ) as {
   recordSearch: jest.Mock;
   consumeAntiLoopToken: jest.Mock;
+  hashAntiLoopToken: jest.Mock;
 };
 
 const { enqueueWatchNotification } = jest.requireMock(
@@ -294,6 +295,26 @@ describe('POST /api/recordAnalytics', () => {
 
     expect(res.status).toBe(200);
     expect(body).toEqual({ ok: true, id: 'unittest-id' });
+    expect(recordSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores oversized antiLoopToken (> 128 chars) before hashing and records normally', async () => {
+    recordSearch.mockResolvedValue({ id: 'unittest-id' });
+
+    const res = await POST(
+      makeRequest({
+        jsonBody: {
+          profile: { steamId: '76561198000000000' },
+          antiLoopToken: 'a'.repeat(129),
+        },
+      }),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ ok: true, id: 'unittest-id' });
+    expect(hashAntiLoopToken).not.toHaveBeenCalled();
+    expect(consumeAntiLoopToken).not.toHaveBeenCalled();
     expect(recordSearch).toHaveBeenCalledTimes(1);
   });
 

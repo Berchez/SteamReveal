@@ -114,8 +114,10 @@ export const startHistoryPurgePoller = (
   };
   const timer = setInterval(() => {
     pollOnce().then(
-      () => {
-        markBotPassHealthy('history purge pass failed');
+      (report) => {
+        if (!report.skippedPass) {
+          markBotPassHealthy('history purge pass failed');
+        }
       },
       (error: unknown) => {
         logBotPassError(logger, 'history purge pass failed', error);

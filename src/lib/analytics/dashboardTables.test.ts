@@ -931,4 +931,134 @@ describe('dashboard interactive tables', () => {
       'HS66',
     ]);
   });
+
+  it('escapes XSS payloads in requesterLocale and requesterBrowserLanguage inside originCell', () => {
+    const entriesJson = JSON.stringify([
+      {
+        id: 'xss-origin',
+        searchedAt: '2026-09-30T00:00:00.000Z',
+        profile: { steamId: '76561198000000001', nickname: 'Alice' },
+        friends: [],
+        requesterLocale: '<img src=x onerror=alert(1)>',
+        requesterBrowserLanguage: '<svg onload=alert(2)>',
+      },
+    ]).replace(/</g, '\\u003c');
+
+    loadDashboard(entriesJson);
+
+    const tbody = document.getElementById('searches-body');
+    expect(tbody).not.toBeNull();
+    expect(tbody?.querySelector('img')).toBeNull();
+    expect(tbody?.querySelector('svg')).toBeNull();
+    expect(tbody?.textContent).toContain('<IMG SRC=X ONERROR=ALERT(1)>');
+    expect(tbody?.textContent).toContain('<svg onload=alert(2)>');
+  });
+
+  it('filters history rows by predicted location object text (city/state/country)', () => {
+    const entriesJson = JSON.stringify([
+      {
+        id: 'loc-1',
+        searchedAt: '2026-09-30T00:00:00.000Z',
+        profile: { steamId: '76561198000000001', nickname: 'Alice' },
+        friends: [],
+        locationGuess: [
+          {
+            location: {
+              cityName: 'Curitiba',
+              stateName: 'Parana',
+              countryName: 'Brazil',
+            },
+            probability: 88,
+          },
+        ],
+      },
+      {
+        id: 'loc-2',
+        searchedAt: '2026-09-29T00:00:00.000Z',
+        profile: { steamId: '76561198000000002', nickname: 'Bob' },
+        friends: [],
+        locationGuess: [
+          {
+            location: {
+              cityName: 'Warsaw',
+              countryName: 'Poland',
+            },
+            probability: 75,
+          },
+        ],
+      },
+    ]);
+
+    loadDashboard(entriesJson);
+    const input = document.getElementById('filter');
+    if (!input) throw new Error('missing #filter');
+
+    fireEvent.input(input, { target: { value: 'curitiba' } });
+    expect(historyNicknames()).toEqual(['Alice']);
+
+    fireEvent.input(input, { target: { value: 'poland' } });
+    expect(historyNicknames()).toEqual(['Bob']);
+
+    fireEvent.input(input, { target: { value: '[object object]' } });
+    expect(historyNicknames()).toEqual([]);
+  });
+
+  it('neutralizes leading whitespace/tab/CR formula triggers and quotes CR in CSV export', async () => {
+    const entriesJson = JSON.stringify([
+      {
+        id: 'csv-1',
+        searchedAt: '2026-09-30T00:00:00.000Z',
+        profile: {
+          steamId: '76561198000000001',
+          nickname: '  =HYPERLINK("http://evil")',
+          gcName: '\t+1+1',
+        },
+        friends: [],
+      },
+      {
+        id: 'csv-2',
+        searchedAt: '2026-09-29T00:00:00.000Z',
+        profile: {
+          steamId: '76561198000000002',
+          nickname: '\r-2+2',
+          gcName: 'line1\rline2',
+        },
+        friends: [],
+      },
+    ]);
+    loadDashboard(entriesJson);
+
+    const blobs: Blob[] = [];
+    const urlStub = URL as unknown as {
+      createObjectURL: (b: Blob) => string;
+      revokeObjectURL: (u: string) => void;
+    };
+    const realCreate = urlStub.createObjectURL;
+    const realRevoke = urlStub.revokeObjectURL;
+    urlStub.createObjectURL = (b: Blob) => {
+      blobs.push(b);
+      return 'blob:mock';
+    };
+    urlStub.revokeObjectURL = () => {};
+    try {
+      (document.getElementById('export-csv') as HTMLButtonElement).click();
+    } finally {
+      urlStub.createObjectURL = realCreate;
+      urlStub.revokeObjectURL = realRevoke;
+    }
+
+    expect(blobs).toHaveLength(1);
+    const text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () =>
+        reject(reader.error ?? new Error('FileReader failed'));
+      reader.readAsText(blobs[0]);
+    });
+
+    expect(text).toContain('"\'  =HYPERLINK(""http://evil"")"');
+    expect(text).toContain("'\t+1+1");
+    expect(text).toContain('"\'\r-2+2"');
+    expect(text).toContain('"line1\rline2"');
+  });
 });

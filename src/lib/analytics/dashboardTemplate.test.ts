@@ -35,8 +35,10 @@ describe('inline dashboard script', () => {
     // safeProfileLink URL-scheme check — single backslashes in the RUNTIME
     // string (doubled here only because this test file is itself parsed).
     expect(script).toContain('/^https?:\\/\\//i');
-    // csvSafeCell formula-guard character class.
-    expect(script).toContain('[=+\\-@]');
+    // csvSafeCell formula-guard character class (including leading whitespace/tab/CR).
+    expect(script).toContain('/^[\\s]*[=+\\-@\\t\\r]/');
+    // CSV field quoting must include CR alongside quote, comma, and LF.
+    expect(script).toContain('/[",\\r\\n]/');
     // A literal close tag inside the block would end the <script> early.
     expect(script).not.toContain('</script>');
   });

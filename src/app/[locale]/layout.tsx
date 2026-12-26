@@ -3,14 +3,20 @@ import dynamic from 'next/dynamic';
 import './globals.css';
 import 'react-toastify/dist/ReactToastify.css';
 import { NextIntlClientProvider, useMessages } from 'next-intl';
-import { setRequestLocale } from 'next-intl/server';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Roboto, Inknut_Antiqua } from 'next/font/google';
 import React from 'react';
 import Script from 'next/script';
 import HomeProvider from '@/app/templates/Home/HomeProvider';
 import SiteNav from '@/app/components/SiteNav/SiteNav';
 import ToastProvider from '@/toast.provider';
-import { LOCALE_PATHS, SITE_BASE_URL } from '../../locales';
+import {
+  DEFAULT_LOCALE,
+  LOCALE_PATHS,
+  SITE_BASE_URL,
+  SUPPORTED_LOCALES,
+  SupportedLocale,
+} from '../../locales';
 
 const shouldLoadVercelTelemetry = process.env.VERCEL_ENV === 'production';
 
@@ -45,46 +51,76 @@ interface RootLayoutProps {
   };
 }
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_BASE_URL),
-  alternates: {
-    canonical: `${SITE_BASE_URL}/en`,
-    languages: {
-      // Bare language codes (no region subtags), matching the player
-      // page's own alternates: mixing `en` here with `en-US` there
-      // would read as inconsistent clusters to crawlers.
-      en: LOCALE_PATHS.en,
-      pt: LOCALE_PATHS.pt,
-      ru: LOCALE_PATHS.ru,
-      de: LOCALE_PATHS.de,
-      es: LOCALE_PATHS.es,
-      fr: LOCALE_PATHS.fr,
-      uk: LOCALE_PATHS.uk,
-      pl: LOCALE_PATHS.pl,
+const isSupportedLocale = (value: string): value is SupportedLocale =>
+  (SUPPORTED_LOCALES as readonly string[]).includes(value);
+
+export async function generateMetadata({
+  params: { locale },
+}: {
+  params: { locale: string };
+}): Promise<Metadata> {
+  const resolvedLocale: SupportedLocale = isSupportedLocale(locale)
+    ? locale
+    : DEFAULT_LOCALE;
+  const t = await getTranslations({
+    locale: resolvedLocale,
+    namespace: 'Default',
+  });
+  const description = t('websiteDescription');
+  const title = 'SteamReveal - Analyze Steam Profiles';
+
+  return {
+    metadataBase: new URL(SITE_BASE_URL),
+    alternates: {
+      canonical: `${SITE_BASE_URL}/${resolvedLocale}`,
+      languages: {
+        // Bare language codes (no region subtags), matching the player
+        // page's own alternates: mixing `en` here with `en-US` there
+        // would read as inconsistent clusters to crawlers.
+        en: LOCALE_PATHS.en,
+        pt: LOCALE_PATHS.pt,
+        ru: LOCALE_PATHS.ru,
+        de: LOCALE_PATHS.de,
+        es: LOCALE_PATHS.es,
+        fr: LOCALE_PATHS.fr,
+        uk: LOCALE_PATHS.uk,
+        pl: LOCALE_PATHS.pl,
+      },
     },
-  },
-  keywords: [
-    'osint app',
-    'steam profiles',
-    'steam profiles search',
-    'steam app',
-    'OSINT',
-    'Steam',
-    'SteamReveal',
-    'Steam Reveal',
-    'steam-reveal',
-    'Open Source Intelligence',
-    'Profile Analysis',
-    'Steam API',
-    'Privacy',
-    'Public Data',
-    'Location',
-    'Friends List',
-  ],
-  title: 'SteamReveal - Analyze Steam Profiles',
-  description:
-    'SteamReveal is an OSINT tool designed for the Steam community. Analyze Steam profiles, discover real friends, and locate players using public data. Built with a responsive design and multilingual experience',
-};
+    keywords: [
+      'osint app',
+      'steam profiles',
+      'steam profiles search',
+      'steam app',
+      'OSINT',
+      'Steam',
+      'SteamReveal',
+      'Steam Reveal',
+      'steam-reveal',
+      'Open Source Intelligence',
+      'Profile Analysis',
+      'Steam API',
+      'Privacy',
+      'Public Data',
+      'Location',
+      'Friends List',
+    ],
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      url: `/${resolvedLocale}`,
+      siteName: 'SteamReveal',
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary',
+      title,
+      description,
+    },
+  };
+}
 
 export default function RootLayout({
   children,

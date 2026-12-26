@@ -37,6 +37,20 @@ describe('POST /api/feedback', () => {
       headers: new Headers(headers),
     }) as any;
 
+  it('returns 400 if body is not a plain object (null, array, primitive)', async () => {
+    const cases: Array<[unknown, string]> = [
+      [null, '10.0.0.1'],
+      [[], '10.0.0.2'],
+      ['hello', '10.0.0.3'],
+      [42, '10.0.0.4'],
+    ];
+    for (const [body, ip] of cases) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await POST(makeReq(body, { 'x-real-ip': ip }));
+      expect(res.status).toBe(400);
+    }
+  });
+
   it('returns 400 if message is missing', async () => {
     const req = makeReq({ type: 'bug' });
 

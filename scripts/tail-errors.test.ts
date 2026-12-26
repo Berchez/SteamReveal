@@ -93,4 +93,33 @@ describe('tail-errors.cjs', () => {
     expect(ok.status).toBe(0);
     expect(ok.stdout).toBe('only\n');
   });
+
+  it('falls back to .env when .env.local exists without OPS_LOG_DIR', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { readDotEnvOpsLogDir } = require('./tail-errors.cjs') as {
+      readDotEnvOpsLogDir: (rootDir?: string) => string | undefined;
+    };
+    const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tail-env-test-'));
+    try {
+      fs.writeFileSync(path.join(fakeRoot, '.env.local'), 'OTHER_VAR=1\n');
+      fs.writeFileSync(
+        path.join(fakeRoot, '.env'),
+        'OPS_LOG_DIR=custom-logs\n',
+      );
+      expect(readDotEnvOpsLogDir(fakeRoot)).toBe(
+        path.join(fakeRoot, 'custom-logs'),
+      );
+
+      // When .env.local DOES define OPS_LOG_DIR, it still takes precedence.
+      fs.writeFileSync(
+        path.join(fakeRoot, '.env.local'),
+        'OPS_LOG_DIR=local-logs\n',
+      );
+      expect(readDotEnvOpsLogDir(fakeRoot)).toBe(
+        path.join(fakeRoot, 'local-logs'),
+      );
+    } finally {
+      fs.rmSync(fakeRoot, { recursive: true, force: true });
+    }
+  });
 });

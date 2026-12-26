@@ -1,4 +1,5 @@
 import { pollInviteQueueOnce, startInvitePoller } from './invitePoller';
+import { resetBotPassErrorCountsForTests } from './transientError';
 
 const STEAM_A = '76561198000000001';
 const STEAM_B = '76561198000000002';
@@ -528,5 +529,39 @@ describe('startInvitePoller', () => {
     const report = await reportPromise;
     expect(report).toMatchObject({ claimed: 1, sent: 0 });
     expect(dal.recordEventAttempt).toHaveBeenCalledWith(1, 3);
+  });
+
+  it('preserves consecutive transient failure streak across skipped ticks', async () => {
+    resetBotPassErrorCountsForTests();
+    const dal = makeDal();
+    const client = makeClient();
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    let connected = true;
+    dal.claimNextQueuedEvents.mockRejectedValue(new Error('fetch failed'));
+
+    const handle = startInvitePoller({
+      client,
+      dal,
+      logger,
+      pollIntervalMs: 60000,
+      isConnected: () => connected,
+    });
+    try {
+      await jest.advanceTimersByTimeAsync(240000);
+      expect(logger.warn).toHaveBeenCalledTimes(4);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      connected = false;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      connected = true;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('escalated'),
+      );
+    } finally {
+      handle.stop();
+    }
   });
 });

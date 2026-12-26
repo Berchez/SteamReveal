@@ -11,6 +11,8 @@
  * verification — it arrives via the user's browser and is forgeable.
  */
 
+import timingSafeEqualStrings from '@/lib/timingSafeEqualStrings';
+
 export const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
 
 /**
@@ -34,6 +36,22 @@ const OPENID_IDENTIFIER_SELECT =
 
 const CLAIMED_ID_RE =
   /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/;
+
+const REQUIRED_SIGNED_FIELDS = [
+  'op_endpoint',
+  'claimed_id',
+  'identity',
+  'return_to',
+  'response_nonce',
+  'assoc_handle',
+] as const;
+
+export interface ExpectedSteamReturnTo {
+  origin: string;
+  pathname: string;
+  state: string;
+  next: string;
+}
 
 /**
  * Freshness window for `openid.response_nonce` (login-replay defense in
@@ -93,35 +111,101 @@ export const extractSteamIdFromClaimedId = (
   claimedId: unknown,
 ): string | null => {
   if (typeof claimedId !== 'string') return null;
-  const match = CLAIMED_ID_RE.exec(claimedId.trim());
+  const match = CLAIMED_ID_RE.exec(claimedId);
   return match ? match[1] : null;
 };
 
+const isExpectedReturnTo = (
+  rawReturnTo: string,
+  expected: ExpectedSteamReturnTo,
+): boolean => {
+  let returnToUrl: URL;
+  try {
+    returnToUrl = new URL(rawReturnTo);
+  } catch {
+    return false;
+  }
+  if (returnToUrl.origin !== expected.origin) return false;
+  if (returnToUrl.pathname !== expected.pathname) return false;
+  const states = returnToUrl.searchParams.getAll('state');
+  if (
+    states.length !== 1 ||
+    !timingSafeEqualStrings(states[0], expected.state)
+  ) {
+    return false;
+  }
+  const nextValues = returnToUrl.searchParams.getAll('next');
+  if (nextValues.length > 1) return false;
+  const rawNext = nextValues[0];
+  if (rawNext !== undefined && !isSafeNextPath(rawNext)) return false;
+  const normalizedNext = rawNext ?? '/';
+  return normalizedNext === expected.next;
+};
+
 /**
- * Direct-verification of a callback assertion: replays the received
- * openid.* params with mode=check_authentication and returns the verified
- * SteamID64 — or null when Steam says is_valid:false, the claimed_id is
- * malformed, or the assertion is incomplete. Rejects on transport failure
- * (callers log and redirect to the error state).
+ * Direct-verification of a callback assertion: validates OpenID 2.0
+ * protocol fields, required signed parameters, optional return_to binding
+ * (prevents cross-RP assertion replay), and nonce freshness, then replays
+ * the received openid.* params with mode=check_authentication and returns
+ * the verified SteamID64 — or null when any check fails or Steam says
+ * is_valid:false. Rejects on transport failure (callers log and redirect
+ * to the error state).
  */
 export const verifySteamAssertion = async (
   received: Record<string, string>,
+  expected?: ExpectedSteamReturnTo,
   endpoint: string = STEAM_OPENID_ENDPOINT,
 ): Promise<string | null> => {
+  // Fail fast without contacting Steam: validate OpenID 2.0 protocol
+  // envelope, exact identity match, required signed fields, return_to
+  // binding, and nonce freshness before spending a network roundtrip.
+  if (received['openid.mode'] !== 'id_res') return null;
+  if (received['openid.ns'] !== OPENID_NS) return null;
+  if (received['openid.op_endpoint'] !== STEAM_OPENID_ENDPOINT) return null;
+  if (
+    typeof received['openid.sig'] !== 'string' ||
+    received['openid.sig'] === ''
+  ) {
+    return null;
+  }
+  if (
+    typeof received['openid.assoc_handle'] !== 'string' ||
+    received['openid.assoc_handle'] === ''
+  ) {
+    return null;
+  }
+  const claimedId = received['openid.claimed_id'];
+  const identity = received['openid.identity'];
+  if (
+    typeof claimedId !== 'string' ||
+    typeof identity !== 'string' ||
+    claimedId !== identity
+  ) {
+    return null;
+  }
+  const steamId = extractSteamIdFromClaimedId(claimedId);
+  if (steamId === null) return null;
+
+  const rawSigned = received['openid.signed'];
+  if (typeof rawSigned !== 'string' || rawSigned === '') return null;
+  const signedFields = new Set(rawSigned.split(','));
+  if (!REQUIRED_SIGNED_FIELDS.every((field) => signedFields.has(field))) {
+    return null;
+  }
+
+  const rawReturnTo = received['openid.return_to'];
+  if (typeof rawReturnTo !== 'string' || rawReturnTo === '') return null;
+  if (expected !== undefined && !isExpectedReturnTo(rawReturnTo, expected)) {
+    return null;
+  }
+
+  if (!isFreshResponseNonce(received['openid.response_nonce'])) return null;
+
   const body = new URLSearchParams();
   Object.keys(received).forEach((key) => {
     if (key.startsWith('openid.')) body.append(key, received[key]);
   });
   body.set('openid.mode', 'check_authentication');
-  // Fail fast without contacting Steam: unsigned assertions and
-  // non-Steam/non-shape claimed_ids are forgeable on sight. The freshness
-  // gate runs here too (not after verification): a stale assertion is
-  // rejected before spending a network roundtrip on it.
-  if (!body.has('openid.sig')) return null;
-  if (extractSteamIdFromClaimedId(received['openid.claimed_id']) === null) {
-    return null;
-  }
-  if (!isFreshResponseNonce(received['openid.response_nonce'])) return null;
 
   let res: Response;
   try {
@@ -138,7 +222,8 @@ export const verifySteamAssertion = async (
       }`,
     );
   }
+  if (!res.ok) return null;
   const text = await res.text();
   if (!/^is_valid:true\s*$/m.test(text)) return null;
-  return extractSteamIdFromClaimedId(received['openid.claimed_id']);
+  return steamId;
 };

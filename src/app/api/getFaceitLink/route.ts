@@ -2,14 +2,26 @@ import { NextResponse } from 'next/server';
 import axios from 'axios';
 import { errorResponse } from '@/lib/apiError';
 import logRouteError from '@/lib/logRouteError';
+import { createRateLimiter, getRequestIp } from '@/lib/rateLimit';
 
 export const revalidate = 0;
 
-const { FACEIT_API_KEY } = process.env;
-
 const STEAM64_ID_REGEX = /^\d{17}$/;
 
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 60;
+const rateLimiter = createRateLimiter(RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX);
+
 export async function GET(req: Request) {
+  const ip = getRequestIp(req);
+  if (rateLimiter.isRateLimited(ip)) {
+    return errorResponse(
+      'Too many requests. Try again later.',
+      429,
+      'RATE_LIMITED',
+    );
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const steamID = searchParams.get('steamID');
@@ -22,11 +34,24 @@ export async function GET(req: Request) {
       );
     }
 
+    const faceitApiKey = process.env.FACEIT_API_KEY?.trim() ?? '';
+    if (!faceitApiKey) {
+      logRouteError(
+        'getFaceitLink',
+        new Error('FACEIT_API_KEY is not configured.'),
+      );
+      return errorResponse(
+        'FACEIT lookup is temporarily unavailable.',
+        503,
+        'UPSTREAM_ERROR',
+      );
+    }
+
     const url = `https://open.faceit.com/data/v4/players?game=cs2&game_player_id=${encodeURIComponent(steamID)}`;
 
     const response = await axios.get(url, {
       headers: {
-        Authorization: `Bearer ${FACEIT_API_KEY ?? ''}`,
+        Authorization: `Bearer ${faceitApiKey}`,
       },
       validateStatus: () => true,
       timeout: 5000,
@@ -41,6 +66,11 @@ export async function GET(req: Request) {
     }
 
     if (response.status >= 400) {
+      logRouteError(
+        'getFaceitLink',
+        new Error(`FACEIT API returned status ${response.status}`),
+        { steamID, status: response.status },
+      );
       return errorResponse(
         'Error querying the FACEIT API.',
         502,

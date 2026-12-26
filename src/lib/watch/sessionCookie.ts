@@ -28,16 +28,22 @@ export const WATCH_SESSION_HINT_COOKIE = 'steamreveal_watch_session_hint';
  */
 export const WATCH_OAUTH_STATE_COOKIE = 'steamreveal_oauth_state';
 
+/** Shared cookie attributes for setting and clearing WATCH_OAUTH_STATE_COOKIE. */
+export const oauthStateCookieOptions = () => ({
+  httpOnly: true,
+  sameSite: 'lax' as const,
+  secure: process.env.NODE_ENV === 'production',
+  path: '/',
+});
+
 /**
  * Sealed payload: the verified SteamID64 plus an absolute expiry, tagged
  * with the cookie's kind (symmetric with PendingLoginData's tag — the two
- * cookies share SESSION_SECRET, so each validator refuses the other's
- * tag). Optional (not required) on purpose: sessions sealed before any
- * tag existed must keep validating, or every deploy would mass-logout
- * the 30-day base. The validator denylists known-foreign tags instead.
+ * cookies share SESSION_SECRET, so each validator enforces its own tag as
+ * a strict allowlist).
  */
 export interface WatchSessionData {
-  kind?: 'watch-session';
+  kind: 'watch-session';
   steamId: string;
   expiresAt: number;
 }

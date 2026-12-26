@@ -1,5 +1,6 @@
 import { getWelcomeMessage } from './welcomeMessage';
 import { pollWelcomeQueueOnce, startWelcomePoller } from './welcomePoller';
+import { resetBotPassErrorCountsForTests } from './transientError';
 
 const STEAM_A = '76561198000000001';
 const STEAM_B = '76561198000000002';
@@ -134,6 +135,32 @@ describe('pollWelcomeQueueOnce', () => {
     expect(dal.recordEventAttempt).not.toHaveBeenCalled();
   });
 
+  it('isolates markEventDropped rejections so remaining events in the batch still process', async () => {
+    const dal = makeDal();
+    const chat = makeChat();
+    dal.claimNextQueuedEvents.mockResolvedValue([
+      { id: 1, steamId: STEAM_A },
+      { id: 2, steamId: STEAM_B },
+    ]);
+    dal.getWatchedProfile
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ status: 'active', locale: 'en' });
+    dal.markEventDropped.mockRejectedValueOnce(new Error('turso drop blip'));
+
+    const report = await pollWelcomeQueueOnce({
+      chat,
+      dal,
+      logger: silentLogger,
+    });
+
+    expect(report).toMatchObject({ claimed: 2, sent: 1, dropped: 0 });
+    expect(report.errors).toEqual([
+      { eventId: 1, message: 'turso drop blip' },
+    ]);
+    expect(chat.sendFriendMessage).toHaveBeenCalledTimes(1);
+    expect(dal.markEventSent).toHaveBeenCalledWith(2);
+  });
+
   it('skips the whole pass when disconnected (no DAL/chat touched)', async () => {
     const dal = makeDal();
     const chat = makeChat();
@@ -199,5 +226,41 @@ describe('startWelcomePoller', () => {
     const done = await first;
     expect(done.skipped).toBe(false);
     handle.stop();
+  });
+
+  it('preserves consecutive transient failure streak across skipped ticks', async () => {
+    resetBotPassErrorCountsForTests();
+    jest.useFakeTimers();
+    const dal = makeDal();
+    const chat = makeChat();
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    let connected = true;
+    dal.claimNextQueuedEvents.mockRejectedValue(new Error('fetch failed'));
+
+    const handle = startWelcomePoller({
+      chat,
+      dal,
+      logger,
+      pollIntervalMs: 60000,
+      isConnected: () => connected,
+    });
+    try {
+      await jest.advanceTimersByTimeAsync(240000);
+      expect(logger.warn).toHaveBeenCalledTimes(4);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      connected = false;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      connected = true;
+      await jest.advanceTimersByTimeAsync(60000);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('escalated'),
+      );
+    } finally {
+      handle.stop();
+      jest.useRealTimers();
+    }
   });
 });

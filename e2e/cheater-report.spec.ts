@@ -76,9 +76,13 @@ test.describe('Cheater Report', () => {
     });
     await page.getByRole('button', { name: ANTICHEAT_BUTTON_NAME }).click();
 
-    // Hardcoded string in useCheaterProbability.ts, not translated.
+    // Localized via CheaterReport.reportFailedToLoad inside the toast.
     await expect(
-      page.getByText('Failed to calculate cheater probability'),
+      page
+        .locator('.Toastify__toast')
+        .getByText(
+          "We couldn't calculate the cheater probability right now. Please try again.",
+        ),
     ).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.bg-purple-900.border-2')).toHaveCount(0);
   });
@@ -114,10 +118,13 @@ test.describe('Cheater Report', () => {
     // The manual click failure surfaces the in-report error state (i18n key
     // resolves to the translated string) with a retry button.
     const retryButton = page.getByRole('button', { name: 'Try again' });
+    const inlineErrorText = page
+      .getByTestId('cheater-report')
+      .getByText(
+        "We couldn't calculate the cheater probability right now. Please try again.",
+      );
     await expect(retryButton).toBeVisible({ timeout: 15000 });
-    await expect(
-      page.getByText("We couldn't calculate the cheater probability right now. Please try again."),
-    ).toBeVisible({ timeout: 15000 });
+    await expect(inlineErrorText).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.bg-purple-900.border-2')).toHaveCount(0);
 
     retryButton.click();
@@ -125,9 +132,7 @@ test.describe('Cheater Report', () => {
     // The retry re-runs the request; now it succeeds and the ReportBox renders.
     const reportBox = page.locator('.bg-purple-900.border-2:not(.border-white)');
     await expect(reportBox).toBeVisible({ timeout: 15000 });
-    await expect(
-      page.getByText("We couldn't calculate the cheater probability right now. Please try again."),
-    ).toHaveCount(0);
+    await expect(inlineErrorText).toHaveCount(0);
   });
 
   test('Cheater report disables "Try again" during the retry cooldown (15s)', async ({

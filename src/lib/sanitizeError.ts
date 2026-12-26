@@ -27,7 +27,7 @@
  * English without an allowlist, which error text cannot provide.
  */
 
-const SECRET_NAME = String.raw`password|passwd|secret|token|key|auth|authorization|cookie|session|clearance`;
+const SECRET_NAME = String.raw`password|passwd|secret|token|key|auth|authorization|cookie|session|clearance|gclubsess`;
 
 // Bare form only fires on opaque-looking values (contains a digit or
 // underscore, or 12+ chars): plain-English `token rolled back` / `token
@@ -36,7 +36,8 @@ const SECRET_NAME = String.raw`password|passwd|secret|token|key|auth|authorizati
 const TOKEN_BARE_OR_QUOTED_PATTERN =
   /\b(?:auth[_-]?)?token\s+["']?(?:[A-Za-z0-9._-]*[0-9_][A-Za-z0-9._-]*|[A-Za-z0-9._-]{12,})["']?/gi;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+){1,2}\b/g;
-const AUTH_HEADER_PATTERN = /\b(authorization)[:=]\s*(?:Bearer\s+)?\S+/gi;
+const AUTH_HEADER_PATTERN =
+  /\b(authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?\S+/gi;
 // `name=value` for every secret name in one pattern (this subsumes the old
 // dedicated token/key literals: same match shape, same $1-preserving
 // replacement — one surface to maintain instead of three). The key name is

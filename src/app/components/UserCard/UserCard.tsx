@@ -112,13 +112,26 @@ function UserCardView({
     if (preloadedLocationInfo) {
       setLocationDetails(preloadedLocationInfo);
       setIsLoadingLocationDetails(false);
-      return;
+      return undefined;
     }
 
+    let cancelled = false;
     setIsLoadingLocationDetails(true);
     getLocationDetails(countryCode, stateCode, cityID)
-      .then((res) => setLocationDetails(res || defaultLocationInfoType))
-      .finally(() => setIsLoadingLocationDetails(false));
+      .then((res) => {
+        if (!cancelled) {
+          setLocationDetails(res || defaultLocationInfoType);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingLocationDetails(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     cityID,
     countryCode,

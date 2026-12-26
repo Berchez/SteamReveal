@@ -7,6 +7,7 @@ import type {
 } from '@/lib/analytics/types';
 import getSteamIdentity from '@/lib/getSteamIdentity';
 import { sanitizeError } from '@/lib/sanitizeError';
+import withTimeout from '@/lib/withTimeout';
 import { resolveConfirmLinkState } from '@/lib/watch/confirmLinkState';
 import type { WarmWatchStatusSnapshot } from '@/app/templates/Home/hooks/watch/watchStatusPrefetch';
 import { resolveWatchSession } from '@/lib/watch/session';
@@ -58,14 +59,17 @@ const toInitialWatchSnapshot = (
  * logged-out: the outer catch in resolveSiteNavState below maps ANY throw
  * to `{ steamId: null }`.
  */
+const WATCH_SEED_TIMEOUT_MS = 3_000;
+
 const readWatchSeed = async (
   steamId: string,
 ): Promise<WarmWatchStatusSnapshot | null> => {
   try {
-    const [watchStatus, account] = await Promise.all([
-      getWatchStatus(steamId),
-      getAccount(steamId),
-    ]);
+    const [watchStatus, account] = await withTimeout(
+      Promise.all([getWatchStatus(steamId), getAccount(steamId)]),
+      'siteNav:readWatchSeed',
+      WATCH_SEED_TIMEOUT_MS,
+    );
     return toInitialWatchSnapshot(watchStatus, account);
   } catch (error) {
     // Missing DATABASE_URL (plain local dev without analytics) is an

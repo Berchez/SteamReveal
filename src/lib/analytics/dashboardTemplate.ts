@@ -516,7 +516,7 @@ export const ANALYTICS_DASHBOARD_TAIL = `</script>
   // one of these characters.
   function csvSafeCell(value) {
     var s = String(value);
-    return /^[=+\\-@]/.test(s) ? "'" + s : s;
+    return /^[\\s]*[=+\\-@\\t\\r]/.test(s) ? "'" + s : s;
   }
 
   function formatDate(iso) {
@@ -1710,11 +1710,11 @@ export const ANALYTICS_DASHBOARD_TAIL = `</script>
         : '<span class="muted-small">—</span>';
 
       var originBits = [];
-      if (e.requesterLocale) originBits.push(e.requesterLocale.toUpperCase());
+      if (e.requesterLocale) originBits.push(escapeHtml(e.requesterLocale.toUpperCase()));
       var originFlag = flagEmoji(e.requesterCountry);
       if (originFlag) originBits.push(originFlag);
       if (e.device) originBits.push(e.device === 'mobile' ? '📱' : '💻');
-      if (e.requesterBrowserLanguage) originBits.push('🌐 ' + e.requesterBrowserLanguage);
+      if (e.requesterBrowserLanguage) originBits.push('🌐 ' + escapeHtml(e.requesterBrowserLanguage));
       var originCell = originBits.length ? originBits.join(' ') : '<span class="muted-small">—</span>';
 
       var durationCell = typeof e.durationMs === 'number'
@@ -1769,7 +1769,7 @@ export const ANALYTICS_DASHBOARD_TAIL = `</script>
       var haystack = [
         e.profile.steamId, e.profile.nickname, e.profile.gcName,
         e.requesterLocale, e.requesterCountry, e.device,
-        e.locationGuess && e.locationGuess[0] && e.locationGuess[0].location,
+        e.locationGuess && e.locationGuess[0] ? formatLocation(e.locationGuess[0].location) : '',
       ].concat((e.friends || []).flatMap(function (f) { return [f.steamId, f.nickname, f.gcName]; }))
         .filter(Boolean).join(' ').toLowerCase();
       return haystack.indexOf(q) !== -1;
@@ -1818,7 +1818,7 @@ export const ANALYTICS_DASHBOARD_TAIL = `</script>
       return r.map(function (v) {
         var s = csvSafeCell(v);
         s = s.replace(/"/g, '""');
-        return /[",\\n]/.test(s) ? '"' + s + '"' : s;
+        return /[",\\r\\n]/.test(s) ? '"' + s + '"' : s;
       }).join(',');
     }).join('\\n');
 

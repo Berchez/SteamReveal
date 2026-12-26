@@ -352,6 +352,7 @@ describe('WatchBot', () => {
     const onFriendsSnapshot = jest.fn();
     const { bot, client } = makeBot({ onFriendsSnapshot });
     bot.start();
+    client.emit('loggedOn', {}, {});
 
     client.myFriends = {
       '76561198000000001': 3,
@@ -506,6 +507,7 @@ describe('WatchBot', () => {
       autoAcceptDailyLimit: 1,
     });
     bot.start();
+    client.emit('loggedOn', {}, {});
 
     client.myFriends = {
       '76561198000000041': 2,
@@ -532,6 +534,7 @@ describe('WatchBot', () => {
     const logger = { info: jest.fn(), error: jest.fn() };
     const { bot, client } = makeBot({ logger });
     bot.start();
+    client.emit('loggedOn', {}, {});
 
     // Live map holds a still-pending inbound request (e.g. deferred by an
     // earlier exhausted budget): the public sweep converges it without any
@@ -750,6 +753,7 @@ describe('WatchBot', () => {
       autoAcceptDailyLimit: 2,
     });
     bot.start();
+    client.emit('loggedOn', {}, {});
 
     // addFriend stays pending: the live accept below is still in flight
     // when the sweep runs into the same id.
@@ -798,6 +802,7 @@ describe('WatchBot', () => {
     const logger = { info: jest.fn(), error: jest.fn() };
     const { bot, client } = makeBot({ logger });
     bot.start();
+    client.emit('loggedOn', {}, {});
 
     const resolvers: Array<(value: unknown) => void> = [];
     client.addFriend.mockImplementation(
@@ -1102,5 +1107,120 @@ describe('WatchBot', () => {
     for (const secret of [ACCOUNT, PASSWORD, SECRET, OTP]) {
       expect(allLogs).not.toContain(secret);
     }
+  });
+
+  it('ignores late loggedOn events after stop()', () => {
+    const onConnected = jest.fn();
+    const { bot, client } = makeBot({ onConnected });
+    bot.start();
+    bot.stop();
+
+    client.emit('loggedOn', {}, {});
+
+    expect(bot.isConnected()).toBe(false);
+    expect(client.setPersona).not.toHaveBeenCalled();
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it('clears an armed reconnect timer when loggedOn fires before it expires', () => {
+    const { bot, client } = makeBot();
+    bot.start();
+    expect(client.logOn).toHaveBeenCalledTimes(1);
+
+    client.emit('disconnected', 2, 'flap');
+    // Session recovers before the 100ms reconnect timer fires.
+    client.emit('loggedOn', {}, {});
+    expect(bot.isConnected()).toBe(true);
+
+    jest.advanceTimersByTime(1000);
+    // Reconnect timer was cleared: no redundant logOn call.
+    expect(client.logOn).toHaveBeenCalledTimes(1);
+    bot.stop();
+  });
+
+  it('stops acceptPendingRequests mid-sweep if disconnected or stopped', async () => {
+    const { bot, client } = makeBot();
+    bot.start();
+    client.emit('loggedOn', {}, {});
+
+    let resolveFirst!: (value: unknown) => void;
+    client.addFriend.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    client.myFriends = {
+      '76561198000000091': 2,
+      '76561198000000092': 2,
+    };
+    bot.sweepPendingRequests();
+    for (let i = 0; i < 5; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.resolve();
+    }
+    expect(client.addFriend).toHaveBeenCalledTimes(1);
+
+    // Disconnect while first addFriend is in flight; second id must not run.
+    client.emit('disconnected', 2, 'dropped');
+    resolveFirst({ personaName: 'x' });
+    for (let i = 0; i < 10; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.resolve();
+    }
+    expect(client.addFriend).toHaveBeenCalledTimes(1);
+    bot.stop();
+  });
+
+  it('counts in-flight accepts toward autoAcceptFriendCap under concurrent requests', async () => {
+    const logger = { info: jest.fn(), error: jest.fn() };
+    const { bot, client } = makeBot({
+      logger,
+      autoAcceptFriendCap: 2,
+      autoAcceptDailyLimit: 50,
+    });
+    bot.start();
+    client.emit('loggedOn', {}, {});
+
+    // 1 existing friend + cap 2 => only 1 slot left.
+    client.myFriends = { '76561198000000100': 3 };
+    let resolveFirst!: (value: unknown) => void;
+    client.addFriend.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+
+    // Two concurrent inbound requests arrive before the first settles.
+    client.emit(
+      'friendRelationship',
+      { getSteamID64: () => '76561198000000101' },
+      2,
+    );
+    client.emit(
+      'friendRelationship',
+      { getSteamID64: () => '76561198000000102' },
+      2,
+    );
+    for (let i = 0; i < 5; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.resolve();
+    }
+
+    expect(client.addFriend).toHaveBeenCalledTimes(1);
+    expect(client.addFriend).toHaveBeenCalledWith('76561198000000101');
+    expect(
+      logger.error.mock.calls.map((c) => String(c[0])),
+    ).toEqual(
+      expect.arrayContaining([expect.stringContaining('friend cap reached')]),
+    );
+
+    resolveFirst({ personaName: 'x' });
+    for (let i = 0; i < 5; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.resolve();
+    }
+    bot.stop();
   });
 });

@@ -29,6 +29,7 @@ jest.mock('next/headers', () => ({
 }));
 
 jest.mock('@/lib/watch/session', () => ({
+  getSessionPassword: jest.fn(),
   saveWatchSession: jest.fn(),
 }));
 
@@ -46,7 +47,10 @@ const { __testIsRateLimited } = jest.requireMock('@/lib/rateLimit') as {
   __testIsRateLimited: jest.Mock;
 };
 
-const { saveWatchSession } = jest.requireMock('@/lib/watch/session') as {
+const { getSessionPassword, saveWatchSession } = jest.requireMock(
+  '@/lib/watch/session',
+) as {
+  getSessionPassword: jest.Mock;
   saveWatchSession: jest.Mock;
 };
 
@@ -87,12 +91,13 @@ describe('GET /api/watch/confirm (intermediate page, never mutates)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     // Token-bearing action page: it must never run framed, even though
     // confirmation needs an explicit click (defense in depth — nothing
     // legitimately frames this page, not even same-origin).
     expect(res.headers.get('x-frame-options')).toBe('DENY');
-    expect(res.headers.get('content-security-policy')).toContain(
-      "frame-ancestors 'none'",
+    expect(res.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     );
     const html = await res.text();
     expect(html).toContain(
@@ -226,11 +231,25 @@ describe('POST /api/watch/confirm (the click: consume + activate)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     __testIsRateLimited.mockReturnValue(false);
+    getSessionPassword.mockReturnValue('s'.repeat(32));
     mockedDb.consumeConfirmToken.mockResolvedValue(STEAM_ID);
     mockedDb.activateWatch.mockResolvedValue(true);
     mockedDb.enqueueEvent.mockResolvedValue({ eventId: 9, duplicate: false });
     mockedDb.getAccount.mockResolvedValue({ locale: null });
     saveWatchSession.mockResolvedValue(undefined);
+  });
+
+  it('fails loudly with 500 BEFORE burning the token when SESSION_SECRET is misconfigured', async () => {
+    getSessionPassword.mockImplementationOnce(() => {
+      throw new Error('SESSION_SECRET is missing or too short');
+    });
+
+    const res = await POST(postRequest(TOKEN));
+
+    expect(res.status).toBe(500);
+    expect(mockedDb.consumeConfirmToken).not.toHaveBeenCalled();
+    expect(mockedDb.activateWatch).not.toHaveBeenCalled();
+    expect(saveWatchSession).not.toHaveBeenCalled();
   });
 
   it('consumes, activates, enqueues welcome, seals, lands on signup locale', async () => {
@@ -440,17 +459,26 @@ describe('POST /api/watch/confirm (the click: consume + activate)', () => {
     expect(mockedDb.recordLogin).not.toHaveBeenCalled();
   });
 
-  it('skips the login audit when the backstop-branch seal fails too', async () => {
-    mockedDb.activateWatch.mockResolvedValue(false);
-    mockedDb.getAccount.mockResolvedValue({ locale: 'pt' });
-    saveWatchSession.mockRejectedValueOnce(new Error('cookie store down'));
+  it('skips the login audit and logs loudly when the backstop-branch seal fails too', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockedDb.activateWatch.mockResolvedValue(false);
+      mockedDb.getAccount.mockResolvedValue({ locale: 'pt' });
+      saveWatchSession.mockRejectedValueOnce(new Error('cookie store down'));
 
-    const res = await POST(postRequest(TOKEN));
+      const res = await POST(postRequest(TOKEN));
 
-    expect(res.headers.get('location')).toBe(
-      'http://localhost:3000/pt/?confirmed=ok',
-    );
-    expect(mockedDb.recordLogin).not.toHaveBeenCalled();
+      expect(res.headers.get('location')).toBe(
+        'http://localhost:3000/pt/?confirmed=ok',
+      );
+      expect(mockedDb.recordLogin).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('watchConfirm:session'),
+        'cookie store down',
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('still lands ok (bare home) when the locale read fails after consumption', async () => {

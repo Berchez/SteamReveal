@@ -1,19 +1,40 @@
 import { useCallback, useState } from 'react';
 
+const readVisitCount = (): number | null => {
+  try {
+    const visitCount = localStorage.getItem('visitCount');
+    const parsed = visitCount ? parseInt(visitCount, 10) : 0;
+    return Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    // Storage blocked (SecurityError) or unavailable: degrade silently.
+    return null;
+  }
+};
+
+const writeVisitCount = (value: number): void => {
+  try {
+    localStorage.setItem('visitCount', value.toString());
+  } catch {
+    // Storage blocked (SecurityError) or full (QuotaExceededError): no-op.
+  }
+};
+
 const useSponsorMe = () => {
   const [showSponsorMe, setShowSponsorMe] = useState(false);
 
   const handleShowSponsorMe = useCallback(() => {
-    const visitCount = localStorage.getItem('visitCount');
-    const count = visitCount ? parseInt(visitCount, 10) : 0;
+    const count = readVisitCount();
+    if (count === null) {
+      return;
+    }
     if (count >= 2) {
       setShowSponsorMe(true);
     }
-    localStorage.setItem('visitCount', (count + 1).toString());
+    writeVisitCount(count + 1);
   }, []);
 
   const onCloseSponsorMe = useCallback((visitCountToSet = 0) => {
-    localStorage.setItem('visitCount', visitCountToSet.toString());
+    writeVisitCount(visitCountToSet);
     setShowSponsorMe(false);
   }, []);
 

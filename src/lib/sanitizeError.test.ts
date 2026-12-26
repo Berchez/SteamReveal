@@ -131,10 +131,31 @@ describe('sanitizeError', () => {
     expect(redacted).toContain('steamId=76561198000000001');
   });
 
-  it('redacts authorization headers including the Bearer scheme', () => {
+  it('redacts authorization headers including Bearer and non-Bearer schemes', () => {
     expect(
       sanitizeError('rejected authorization: Bearer abc123XYZ tail'),
     ).toBe('rejected authorization=[REDACTED] tail');
+    expect(
+      sanitizeError('rejected Authorization: Basic dXNlcjpwYXNz tail'),
+    ).toBe('rejected Authorization=[REDACTED] tail');
+    expect(
+      sanitizeError('rejected authorization: Digest opaqueToken123 tail'),
+    ).toBe('rejected authorization=[REDACTED] tail');
+    expect(
+      sanitizeError('rejected authorization: Token tok_secret_123 tail'),
+    ).toBe('rejected authorization=[REDACTED] tail');
+    expect(
+      sanitizeError('rejected authorization: ApiKey key_secret_456 tail'),
+    ).toBe('rejected authorization=[REDACTED] tail');
+  });
+
+  it('redacts gclubsess cookie secrets in literal and JSON forms', () => {
+    expect(sanitizeError('cookie gclubsess=secretVal999 failed')).toBe(
+      'cookie gclubsess=[REDACTED] failed',
+    );
+    expect(sanitizeError('headers={"gclubsess":"secretVal999"}')).toBe(
+      'headers={"gclubsess":"[REDACTED]"}',
+    );
   });
 
   it('does not redact words that merely contain key without a secret', () => {

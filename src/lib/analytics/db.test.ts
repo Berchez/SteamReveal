@@ -77,6 +77,9 @@ describe('analytics db DAL', () => {
     const record = await recordSearch(newSearchInput);
 
     expect(record.id).toBeTruthy();
+    expect(record.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
     // The failed call never reached createClient; the retry creates it once.
     expect(mockCreateClient).toHaveBeenCalledTimes(1);
   });
@@ -2042,6 +2045,7 @@ describe('watch/outbox DAL (Epic 1)', () => {
       String(c[0]?.sql ?? c[0]).includes('COUNT(*)'),
     );
     expect(String(call[0]?.sql ?? call[0])).toContain('sent_at IS NOT NULL');
+    expect(String(call[0]?.sql ?? call[0])).toContain("status = 'sent'");
     expect(call[0]?.args).toEqual(['2026-01-01T00:00:00.000Z']);
   });
 
@@ -3667,6 +3671,62 @@ describe('dashboard fast path (aggregates + capped history)', () => {
 
     expect(mockBatch).toHaveBeenCalledTimes(2);
     expect(stats.summary.totalSearches).toBe(6231);
+  });
+
+  it('does not cache a stale inflight result when clearDashboardStatsCache runs mid-flight', async () => {
+    let resolveStale!: (value: unknown) => void;
+    const stalePromise = new Promise((resolve) => {
+      resolveStale = resolve;
+    });
+    mockBatch.mockReturnValueOnce(stalePromise);
+    batchStatsRows();
+
+    const { getDashboardStats, clearDashboardStatsCache } = require('./db');
+
+    const staleCall = getDashboardStats();
+    // Wait a tick so the inflight batch is registered after getClient().
+    await new Promise((resolve) => setImmediate(resolve));
+    clearDashboardStatsCache();
+
+    // Start a fresh read while the stale one is still unresolved.
+    const freshCall = getDashboardStats();
+
+    // Resolve the stale batch with distinct counts; it must NOT overwrite
+    // the cache or clobber the fresh inflight call.
+    resolveStale([
+      {
+        rows: [
+          {
+            total: 1,
+            unique_profiles: 1,
+            private_lists: 0,
+            gc_matches: 0,
+            avg_duration_ms: null,
+          },
+        ],
+      },
+      { rows: [{ total_friends: 0, unique_friends: 0 }] },
+      { rows: [] },
+      { rows: [] },
+      { rows: [] },
+      { rows: [] },
+      { rows: [] },
+      { rows: [] },
+      { rows: [] },
+      { rows: [{ total: 1, cs: 0 }] },
+      { rows: [] },
+      { rows: [] },
+      { rows: [] },
+    ]);
+
+    const [staleStats, freshStats] = await Promise.all([staleCall, freshCall]);
+    expect(staleStats.summary.totalSearches).toBe(1);
+    expect(freshStats.summary.totalSearches).toBe(6231);
+
+    // Subsequent cached read must return the fresh snapshot, never the stale one.
+    const cached = await getDashboardStats();
+    expect(cached.summary.totalSearches).toBe(6231);
+    expect(mockBatch).toHaveBeenCalledTimes(2);
   });
 
   it('getDashboardHistory caps newest-first without the games leg', async () => {

@@ -76,39 +76,53 @@ class CloseFriendsLookupError extends Error {
   }
 }
 
+const FRIENDS_OF_FRIENDS_CONCURRENCY = 12;
+
 const getFriendsOfFriends = async (friendList: Array<UserFriend>) => {
   const friendsOfFriends: Array<UserFriend> = [];
-  await Promise.all(
-    friendList.map(async (friend: UserFriend) => {
-      try {
-        const list = await withTimeout(
-          steam.getUserFriends(friend.steamID),
-          `getCloseFriends: steam.getUserFriends(${friend.steamID})`,
-          STEAM_CALL_TIMEOUT_MS,
-        );
+  let nextIndex = 0;
+
+  const runWorker = async (): Promise<void> => {
+    if (nextIndex >= friendList.length) return;
+    const friend = friendList[nextIndex];
+    nextIndex += 1;
+
+    try {
+      const list = await withTimeout(
+        steam.getUserFriends(friend.steamID),
+        `getCloseFriends: steam.getUserFriends(${friend.steamID})`,
+        STEAM_CALL_TIMEOUT_MS,
+      );
+      if (Array.isArray(list)) {
         friendsOfFriends.push(...list);
-      } catch (error) {
-        console.warn(
-          `getCloseFriends - failed to get friends of friend ${friend.steamID}:`,
-          error,
-        );
       }
-    }),
+    } catch (error) {
+      console.warn(
+        `getCloseFriends - failed to get friends of friend ${friend.steamID}:`,
+        error,
+      );
+    }
+
+    await runWorker();
+  };
+
+  const workerCount = Math.min(
+    FRIENDS_OF_FRIENDS_CONCURRENCY,
+    friendList.length,
   );
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
 
   return friendsOfFriends;
 };
 
 const getCloseFriends = async (target: string) => {
-  let friendsOfTheTarget: UserFriend[];
+  let rawFriendsOfTheTarget: unknown;
   try {
-    friendsOfTheTarget = (
-      await withTimeout(
-        steam.getUserFriends(target),
-        'getCloseFriends: steam.getUserFriends(target)',
-        STEAM_CALL_TIMEOUT_MS,
-      )
-    ).slice(0, 100);
+    rawFriendsOfTheTarget = await withTimeout(
+      steam.getUserFriends(target),
+      'getCloseFriends: steam.getUserFriends(target)',
+      STEAM_CALL_TIMEOUT_MS,
+    );
   } catch (err) {
     if (err instanceof SteamCallTimeoutError) {
       throw err;
@@ -130,19 +144,27 @@ const getCloseFriends = async (target: string) => {
     );
   }
 
-  if (!Array.isArray(friendsOfTheTarget)) {
+  if (!Array.isArray(rawFriendsOfTheTarget)) {
     return [];
   }
 
-  const friedsOfFriendsOfTheTarget =
+  const friendsOfTheTarget = (rawFriendsOfTheTarget as UserFriend[]).slice(
+    0,
+    100,
+  );
+
+  const friendsOfFriendsOfTheTarget =
     await getFriendsOfFriends(friendsOfTheTarget);
+
+  const mutualCounts = new Map<string, number>();
+  friendsOfFriendsOfTheTarget.forEach((f: UserFriend) => {
+    mutualCounts.set(f.steamID, (mutualCounts.get(f.steamID) ?? 0) + 1);
+  });
 
   const closeFriendsOfTheTarget = friendsOfTheTarget.map(
     (friend: UserFriend) => ({
       steamID: friend.steamID,
-      count: friedsOfFriendsOfTheTarget.filter(
-        (f: UserFriend) => f.steamID === friend.steamID,
-      ).length,
+      count: mutualCounts.get(friend.steamID) ?? 0,
     }),
   );
 
@@ -240,8 +262,11 @@ export async function POST(req: Request) {
 
     if (isMockModeEnabled()) {
       try {
-        const body = await req.json();
-        const { target } = body;
+        const body: unknown = await req.json();
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+        }
+        const { target } = body as { target?: unknown };
         if (!target || !isValidTargetParam(target)) {
           return errorResponse('Invalid target.', 400, 'INVALID_REQUEST');
         }
@@ -269,7 +294,10 @@ export async function POST(req: Request) {
   let body;
   try {
     body = await req.json();
-    const { target } = body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+    }
+    const { target } = body as { target?: unknown };
 
     if (!isValidTargetParam(target)) {
       return errorResponse('Invalid target.', 400, 'INVALID_REQUEST');

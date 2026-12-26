@@ -48,8 +48,11 @@ export async function POST(req: Request) {
 
     if (isMockModeEnabled()) {
       try {
-        const body = await req.json();
-        const { target } = body;
+        const body: unknown = await req.json();
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+        }
+        const { target } = body as { target?: unknown };
         if (!target || !isValidTargetParam(target)) {
           return errorResponse('Invalid target.', 400, 'INVALID_REQUEST');
         }
@@ -77,8 +80,11 @@ export async function POST(req: Request) {
   let body;
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+    }
 
-    const { target } = body;
+    const { target } = body as { target?: unknown };
 
     if (!isValidTargetParam(target)) {
       return errorResponse('Invalid target.', 400, 'INVALID_REQUEST');

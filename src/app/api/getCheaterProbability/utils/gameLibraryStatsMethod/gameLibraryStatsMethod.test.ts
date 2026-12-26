@@ -156,4 +156,14 @@ describe('getGameLibraryStats', () => {
     expect(result).toEqual({ playTime: 0, totalGamesCount: 2 });
     expect(mockGetUserSummary).not.toHaveBeenCalled();
   });
+
+  it('safely skips game entries missing nested game object without throwing', async () => {
+    mockGetUserOwnedGames.mockResolvedValue([
+      { game: undefined, minutes: 100 },
+      null,
+      { game: { id: 730 }, minutes: 450 },
+    ]);
+    const result = await getGameLibraryStats('123456789');
+    expect(result).toEqual({ playTime: 450, totalGamesCount: 3 });
+  });
 });

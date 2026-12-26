@@ -3,6 +3,7 @@ import {
   purgeHistoryOnce,
   startHistoryPurgePoller,
 } from './historyPurge';
+import { resetBotPassErrorCountsForTests } from './transientError';
 import { SEARCHER_LINK_TTL_MS } from '../lib/analytics/historyLimits';
 
 const NOW = Date.parse('2026-10-06T00:00:00.000Z');
@@ -107,5 +108,49 @@ describe('startHistoryPurgePoller (interval driver)', () => {
     expect(done.purged).toBe(1);
     expect(purgeExpiredSearcherLinks).toHaveBeenCalledTimes(1);
     handle.stop();
+  });
+
+  it('preserves consecutive transient failure streak across skipped ticks', async () => {
+    resetBotPassErrorCountsForTests();
+    jest.useFakeTimers();
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    let rejectPending!: (err: Error) => void;
+    const purgeExpiredSearcherLinks = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockRejectedValueOnce(new Error('fetch failed'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<number>((_resolve, reject) => {
+            rejectPending = reject;
+          }),
+      );
+
+    const handle = startHistoryPurgePoller({
+      dal: { purgeExpiredSearcherLinks },
+      pollIntervalMs: 60_000,
+      logger,
+    });
+    try {
+      await jest.advanceTimersByTimeAsync(240_000);
+      expect(logger.warn).toHaveBeenCalledTimes(4);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      // Tick 5 starts and hangs; tick 6 skips due to overlap and MUST NOT
+      // reset the streak.
+      await jest.advanceTimersByTimeAsync(120_000);
+      expect(logger.error).not.toHaveBeenCalled();
+
+      rejectPending(new Error('fetch failed'));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('escalated'),
+      );
+    } finally {
+      handle.stop();
+      jest.useRealTimers();
+    }
   });
 });

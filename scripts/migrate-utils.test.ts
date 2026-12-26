@@ -5,6 +5,7 @@
  */
 
 import { buildStatements } from './migrate-utils';
+import { MAX_BATCH_STATEMENTS, migrateRecords } from './migrate-data';
 
 import type { SearchRecord } from '../src/lib/analytics/types';
 
@@ -219,6 +220,17 @@ describe('buildStatements', () => {
     expect(findStmt(stmts, 'INSERT INTO search_meta')?.args?.[5]).toBeNull();
   });
 
+  it('normalizes requesterCountry via normalizeCountryCode (lowercase -> upper, invalid -> null)', () => {
+    const lower = buildStatements({ ...fullRecord, requesterCountry: 'br' });
+    expect(findStmt(lower, 'INSERT INTO search_meta')?.args?.[2]).toBe('BR');
+
+    const invalid = buildStatements({ ...fullRecord, requesterCountry: 'BRA' });
+    expect(findStmt(invalid, 'INSERT INTO search_meta')?.args?.[2]).toBeNull();
+
+    const empty = buildStatements({ ...fullRecord, requesterCountry: '' });
+    expect(findStmt(empty, 'INSERT INTO search_meta')?.args?.[2]).toBeNull();
+  });
+
   it('caps child rows to the shared MAX_* bounds like the live write path', () => {
     // A legacy record with thousands of children must not explode the
     // per-record batch (the migration runs 50-record chunks through
@@ -314,5 +326,65 @@ describe('buildStatements', () => {
         (s) => s.sql.includes('INSERT INTO profiles') && s.args[0] === 'r4',
       ),
     ).toBe(true);
+  });
+});
+
+describe('migrateRecords batch statement cap', () => {
+  const makeRecord = (id: string, friendCount: number): SearchRecord => ({
+    id,
+    searchedAt: '2026-09-04T20:00:00.000Z',
+    profile: { steamId: '76561198000000000' },
+    friends: Array.from({ length: friendCount }, (_, i) => ({
+      steamId: `76561198${String(100000 + i).padStart(6, '0')}`,
+    })),
+  });
+
+  it('flushes at record boundaries before crossing MAX_BATCH_STATEMENTS', async () => {
+    const batches: Array<Array<{ sql: string }>> = [];
+    const db = {
+      batch: jest.fn(async (stmts) => {
+        batches.push(stmts);
+        return [];
+      }),
+    };
+
+    // Each record has 6 base statements + 200 friends = 206 statements.
+    // 2 records = 412 <= 500; adding the 3rd would be 618 > 500 -> flush!
+    const records = [
+      makeRecord('r1', 200),
+      makeRecord('r2', 200),
+      makeRecord('r3', 200),
+    ];
+    const result = await migrateRecords(db as never, records);
+
+    expect(result).toEqual({ migrated: 3, skipped: 0, chunkFailures: 0 });
+    expect(MAX_BATCH_STATEMENTS).toBe(500);
+    expect(batches).toHaveLength(2);
+    expect(batches[0]).toHaveLength(412);
+    expect(batches[1]).toHaveLength(206);
+  });
+
+  it('allows a single oversized record (> MAX_BATCH_STATEMENTS) in its own atomic batch', async () => {
+    const batches: Array<Array<{ sql: string }>> = [];
+    const db = {
+      batch: jest.fn(async (stmts) => {
+        batches.push(stmts);
+        return [];
+      }),
+    };
+
+    // r1 = 16 stmts, r2 = 606 stmts (> 500), r3 = 16 stmts.
+    const records = [
+      makeRecord('r1', 10),
+      makeRecord('r2', 600),
+      makeRecord('r3', 10),
+    ];
+    const result = await migrateRecords(db as never, records);
+
+    expect(result).toEqual({ migrated: 3, skipped: 0, chunkFailures: 0 });
+    expect(batches).toHaveLength(3);
+    expect(batches[0]).toHaveLength(16);
+    expect(batches[1]).toHaveLength(606);
+    expect(batches[2]).toHaveLength(16);
   });
 });

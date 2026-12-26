@@ -7,7 +7,7 @@ import getBadCommentsScore from './index';
 import getProfileComments from './utils/getProfileComments';
 
 jest.mock('./utils/getProfileComments');
-jest.mock('./utils/badWords', () => ['cheater', 'hack', 'toxic']);
+jest.mock('./utils/badWords', () => ['cheater', 'hack', 'toxic', 'robô']);
 
 const targetToTest = '76561198146333375';
 
@@ -67,5 +67,17 @@ describe('getBadCommentsScore', () => {
     ]);
     const score = await getBadCommentsScore(targetToTest);
     expect(score).toBe(2);
+  });
+
+  it('matches accented words using Unicode-aware word boundaries', async () => {
+    mockedGetProfileComments.mockResolvedValueOnce([
+      { author: 'User1', text: 'esse cara é robô!' },
+    ]);
+    expect(await getBadCommentsScore(targetToTest)).toBe(1);
+
+    mockedGetProfileComments.mockResolvedValueOnce([
+      { author: 'User2', text: 'robôzinho não conta' },
+    ]);
+    expect(await getBadCommentsScore(targetToTest)).toBe(0);
   });
 });

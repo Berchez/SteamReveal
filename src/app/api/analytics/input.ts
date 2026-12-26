@@ -36,8 +36,45 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const nullableString = (value: unknown, maxLength = 2000): string | null =>
   typeof value === 'string' && value.length <= maxLength ? value : null;
 
-const nullableNumber = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
+const nullableBoundedNumber = (
+  value: unknown,
+  min: number,
+  max: number,
+): number | null =>
+  typeof value === 'number' &&
+  Number.isFinite(value) &&
+  value >= min &&
+  value <= max
+    ? value
+    : null;
+
+const REQUESTER_LOCALE_REGEX = /^[A-Za-z]{2,5}(-[A-Za-z]{2,5})?$/;
+const REQUESTER_BROWSER_LANGUAGE_REGEX = /^[A-Za-z0-9-]+$/;
+
+const nullableLocale = (value: unknown): string | null =>
+  typeof value === 'string' &&
+  value.length <= 10 &&
+  REQUESTER_LOCALE_REGEX.test(value)
+    ? value
+    : null;
+
+const nullableBrowserLanguage = (value: unknown): string | null =>
+  typeof value === 'string' &&
+  value.length <= 35 &&
+  REQUESTER_BROWSER_LANGUAGE_REGEX.test(value)
+    ? value
+    : null;
+
+const nullableCityId = (value: unknown): string | number | null => {
+  if (typeof value === 'string') return nullableString(value, 64);
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  return null;
+};
+
+const MAX_SEARCH_ID_LENGTH = 64;
+const MAX_MUTUAL_OR_BANNED_COUNT = 10_000;
+const MAX_PLAYTIME_HOURS = 1_000_000;
+const MAX_DURATION_MS = 3_600_000;
 
 // Steam64 IDs are always exactly 17 digits (76561197960265728 + accountID,
 // the max uint32 accountID still lands at 17 digits). The real frontend sends
@@ -61,10 +98,13 @@ const isValidFriend = (value: unknown): value is FriendRecord => {
     field === null ||
     (typeof field === 'string' && field.length <= 2000);
 
-  const optionalFiniteNumber = (field: unknown): boolean =>
+  const optionalMutualCount = (field: unknown): boolean =>
     field === undefined ||
     field === null ||
-    (typeof field === 'number' && Number.isFinite(field));
+    (typeof field === 'number' &&
+      Number.isFinite(field) &&
+      field >= 0 &&
+      field <= MAX_MUTUAL_OR_BANNED_COUNT);
 
   // Probability is a 0–100 percentage everywhere it's produced (cheater model
   // and location triangulation both emit 0–100; the real archive peaks at
@@ -83,7 +123,7 @@ const isValidFriend = (value: unknown): value is FriendRecord => {
     optionalString(value.nickname) &&
     optionalString(value.gcName) &&
     optionalString(value.countryCode) &&
-    optionalFiniteNumber(value.mutualCount) &&
+    optionalMutualCount(value.mutualCount) &&
     optionalProbability(value.probability)
   );
 };
@@ -94,7 +134,9 @@ const isValidGame = (value: unknown): value is GameSnapshotEntry =>
   value.name.length <= 2000 &&
   value.name.trim().length > 0 &&
   typeof value.playtimeHours === 'number' &&
-  Number.isFinite(value.playtimeHours);
+  Number.isFinite(value.playtimeHours) &&
+  value.playtimeHours >= 0 &&
+  value.playtimeHours <= MAX_PLAYTIME_HOURS;
 
 // The nested location object is stored as JSON (TEXT), so its optional fields
 // must stay strings — a stray number/boolean elsewhere would still serialize,
@@ -156,9 +198,7 @@ export const parseRecordBody = (
       gcName: nullableString(profile.gcName),
       countryCode: nullableString(profile.countryCode),
       stateCode: nullableString(profile.stateCode),
-      cityId: typeof profile.cityId === 'string' || typeof profile.cityId === 'number'
-        ? (profile.cityId as string | number)
-        : null,
+      cityId: nullableCityId(profile.cityId),
     },
     friends: Array.isArray(friends)
       ? friends.filter(isValidFriend).slice(0, MAX_FRIENDS)
@@ -168,17 +208,19 @@ export const parseRecordBody = (
       ? gamesSnapshot.filter(isValidGame).slice(0, MAX_GAMES_SNAPSHOT)
       : null,
     isCSActive: typeof body.isCSActive === 'boolean' ? body.isCSActive : null,
-    requesterLocale: nullableString(body.requesterLocale),
+    requesterLocale: nullableLocale(body.requesterLocale),
     // Normalized at the boundary (single choke point): 'br' and 'BR'
     // must not become two buckets/flags downstream. Malformed values
     // fall back to null like every other optional field here.
     requesterCountry: normalizeCountryCode(body.requesterCountry),
-    requesterBrowserLanguage: nullableString(body.requesterBrowserLanguage),
+    requesterBrowserLanguage: nullableBrowserLanguage(
+      body.requesterBrowserLanguage,
+    ),
     device: deviceValue,
     locationGuess: Array.isArray(body.locationGuess)
       ? body.locationGuess.filter(isValidLocationGuess).slice(0, MAX_LOCATION_GUESSES)
       : null,
-    durationMs: nullableNumber(body.durationMs),
+    durationMs: nullableBoundedNumber(body.durationMs, 0, MAX_DURATION_MS),
   };
 };
 
@@ -190,7 +232,13 @@ export interface ParsedCheaterInput {
 
 export const parseCheaterBody = (body: unknown): ParsedCheaterInput | null => {
   if (!isRecord(body)) return null;
-  if (typeof body.searchId !== 'string' || body.searchId.length === 0) return null;
+  if (
+    typeof body.searchId !== 'string' ||
+    body.searchId.length === 0 ||
+    body.searchId.length > MAX_SEARCH_ID_LENGTH
+  ) {
+    return null;
+  }
   // The score is mostly a 0–100 percentage (the dashboard normalizes legacy
   // 0–1 fractions — e.g. cheater.model output — into that scale), so bound it
   // like friend/location probability: any finite number within 0–100 is a
@@ -207,7 +255,11 @@ export const parseCheaterBody = (body: unknown): ParsedCheaterInput | null => {
   return {
     searchId: body.searchId,
     score: body.score,
-    bannedFriendsCount: nullableNumber(body.bannedFriendsCount),
+    bannedFriendsCount: nullableBoundedNumber(
+      body.bannedFriendsCount,
+      0,
+      MAX_MUTUAL_OR_BANNED_COUNT,
+    ),
   };
 };
 
@@ -229,7 +281,11 @@ export const parseFriendGcNamesBody = (
   body: unknown,
 ): ParsedFriendGcNamesInput | null => {
   if (!isRecord(body)) return null;
-  if (typeof body.searchId !== 'string' || body.searchId.length === 0) {
+  if (
+    typeof body.searchId !== 'string' ||
+    body.searchId.length === 0 ||
+    body.searchId.length > MAX_SEARCH_ID_LENGTH
+  ) {
     return null;
   }
 

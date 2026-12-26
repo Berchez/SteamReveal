@@ -70,16 +70,9 @@ export const isSessionDataValid = (data: unknown): data is WatchSessionData => {
   const { kind, steamId, expiresAt } = data as Record<string, unknown>;
   // Cross-cookie replay guard (symmetric with pendingLogin's kind tag):
   // both cookies share SESSION_SECRET with near-identical shapes, and
-  // iron-session never binds ciphertext to the cookie name — so a
-  // pending-login blob presented as the session cookie must fail here.
-  // A denylist, not an allowlist, on purpose: requiring the tag would
-  // mass-logout every sealed 30-day session on deploy, while the only
-  // foreign tag in existence is refused outright (a future third cookie
-  // type extends this list, not the shape).
-  // TODO(remove after 2026-10-18): once every live session postdates this
-  // tag, flip to an allowlist (kind MUST equal 'watch-session') and drop
-  // the legacy-undefined path.
-  if (kind !== undefined && kind !== 'watch-session') return false;
+  // iron-session never binds ciphertext to the cookie name — so ONLY an
+  // explicitly tagged 'watch-session' payload is accepted.
+  if (kind !== 'watch-session') return false;
   if (!isSteamId64(steamId)) return false;
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) {
     return false;

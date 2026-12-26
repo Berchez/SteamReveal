@@ -36,35 +36,33 @@ const DEFAULT_LINES = 50;
  * `.env`; real environment always wins (never overridden). Only a subset
  * of dotenv semantics (no multiline values) — enough for a directory path.
  */
-const readDotEnvOpsLogDir = () => {
-  let envText;
+const readDotEnvOpsLogDir = (rootDir = path.join(__dirname, '..')) => {
   for (const name of ['.env.local', '.env']) {
+    let envText;
     try {
-      envText = fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-      break;
+      envText = fs.readFileSync(path.join(rootDir, name), 'utf8');
     } catch {
-      envText = undefined;
+      continue;
     }
-  }
-  if (envText === undefined) return undefined;
-  for (const rawLine of envText.split('\n')) {
-    // Tolerate `export` prefixes and trailing inline comments (dotenv
-    // semantics the writer enjoys via loadEnv); quoted values keep their
-    // interior intact, unquoted ones end at ` #`.
-    const match = /^\s*(?:export\s+)?OPS_LOG_DIR\s*=\s*(.*?)\s*$/.exec(rawLine);
-    if (!match) continue;
-    let value = match[1];
-    const quoted = /^(['"])(.*)\1(\s+#.*)?$/.exec(value);
-    if (quoted) {
-      value = quoted[2];
-    } else {
-      const hashIndex = value.indexOf(' #');
-      value = (hashIndex === -1 ? value : value.slice(0, hashIndex)).trim();
+    for (const rawLine of envText.split('\n')) {
+      // Tolerate `export` prefixes and trailing inline comments (dotenv
+      // semantics the writer enjoys via loadEnv); quoted values keep their
+      // interior intact, unquoted ones end at ` #`.
+      const match = /^\s*(?:export\s+)?OPS_LOG_DIR\s*=\s*(.*?)\s*$/.exec(
+        rawLine,
+      );
+      if (!match) continue;
+      let value = match[1];
+      const quoted = /^(['"])(.*)\1(\s+#.*)?$/.exec(value);
+      if (quoted) {
+        value = quoted[2];
+      } else {
+        const hashIndex = value.indexOf(' #');
+        value = (hashIndex === -1 ? value : value.slice(0, hashIndex)).trim();
+      }
+      if (value === '') return undefined;
+      return path.isAbsolute(value) ? value : path.join(rootDir, value);
     }
-    if (value === '') return undefined;
-    return path.isAbsolute(value)
-      ? value
-      : path.join(__dirname, '..', value);
   }
   return undefined;
 };
@@ -137,11 +135,15 @@ const main = () => {
   console.log(entries.slice(-lines).join('\n'));
 };
 
-try {
-  main();
-} catch (err) {
-  console.error(
-    `tail-errors failed: ${err instanceof Error ? err.message : String(err)}`,
-  );
-  process.exit(1);
+module.exports = { readDotEnvOpsLogDir };
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (err) {
+    console.error(
+      `tail-errors failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    process.exit(1);
+  }
 }

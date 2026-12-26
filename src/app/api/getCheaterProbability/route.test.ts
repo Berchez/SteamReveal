@@ -75,6 +75,7 @@ jest.mock('./utils/platformBanMethod', () =>
 
 jest.mock('axios', () => ({
   post: jest.fn().mockResolvedValue({ data: { probability: 0.5 } }),
+  isAxiosError: jest.fn(() => false),
 }));
 import axios from 'axios';
 const mockedAxiosPost = jest.mocked(axios.post);
@@ -97,12 +98,93 @@ const validFriend = () => ({
 });
 
 describe('POST /api/getCheaterProbability — Ticket 8 request validation', () => {
+  const ORIGINAL_AI_BASE = process.env.CHEATER_AI_API_BASE;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.CHEATER_AI_API_BASE = 'http://cheater-ai.local';
     mockResolve.mockResolvedValue('76561198000000000');
     mockGetUserLevel.mockResolvedValue(10);
     mockGetUserSummary.mockResolvedValue({ steamID: '76561198000000000' });
     mockGetUserBans.mockResolvedValue([]);
+  });
+
+  afterAll(() => {
+    if (ORIGINAL_AI_BASE === undefined) {
+      delete process.env.CHEATER_AI_API_BASE;
+    } else {
+      process.env.CHEATER_AI_API_BASE = ORIGINAL_AI_BASE;
+    }
+  });
+
+  it('returns 400 if body is not a plain object (null, array, primitive)', async () => {
+    for (const badBody of [null, [], 'str', 123]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await POST(makeRequest(badBody));
+      expect(res.status).toBe(400);
+    }
+    expect(mockResolve).not.toHaveBeenCalled();
+    expect(mockedAxiosPost).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 UPSTREAM_ERROR when CHEATER_AI_API_BASE is missing without calling axios', async () => {
+    delete process.env.CHEATER_AI_API_BASE;
+
+    const res = await POST(
+      makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+    );
+    const data = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(data.error.code).toBe('UPSTREAM_ERROR');
+    expect(mockedAxiosPost).not.toHaveBeenCalled();
+  });
+
+  it('uses a 30s timeout for the /predict request', async () => {
+    const res = await POST(
+      makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+    );
+    expect(res.status).toBe(200);
+    expect(mockedAxiosPost).toHaveBeenCalledWith(
+      'http://cheater-ai.local/predict',
+      expect.any(Object),
+      expect.objectContaining({ timeout: 30_000 }),
+    );
+  });
+
+  it('handles null or array userSummary without throwing', async () => {
+    mockGetUserSummary.mockResolvedValueOnce(null);
+    const resNull = await POST(
+      makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+    );
+    expect(resNull.status).toBe(200);
+    const dataNull = await resNull.json();
+    expect(dataNull.featureObject.accountAge).toBeUndefined();
+    expect(dataNull.featureObject.accountAgeMonths).toBeUndefined();
+
+    mockGetUserSummary.mockResolvedValueOnce([]);
+    const resArr = await POST(
+      makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+    );
+    expect(resArr.status).toBe(200);
+    const dataArr = await resArr.json();
+    expect(dataArr.featureObject.accountAge).toBeUndefined();
+  });
+
+  it('returns 502 UPSTREAM_ERROR when prediction model returns a non-finite or non-numeric probability', async () => {
+    for (const badProb of [undefined, null, '0.5', Number.NaN, Infinity]) {
+      mockedAxiosPost.mockResolvedValueOnce({
+        data: { probability: badProb },
+      });
+      // eslint-disable-next-line no-await-in-loop
+      const res = await POST(
+        makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+      );
+      expect(res.status).toBe(502);
+      // eslint-disable-next-line no-await-in-loop
+      const data = await res.json();
+      expect(data.error.code).toBe('UPSTREAM_ERROR');
+    }
   });
 
   it('returns 400 if target is missing', async () => {

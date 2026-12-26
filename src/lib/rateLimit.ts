@@ -5,9 +5,15 @@ export type RateLimiter = {
 };
 
 const CLEANUP_EVERY_N_CALLS = 50;
+const DEFAULT_MAX_ENTRIES = 5000;
 
-export function createRateLimiter(windowMs: number, max: number): RateLimiter {
+export function createRateLimiter(
+  windowMs: number,
+  max: number,
+  maxEntries: number = DEFAULT_MAX_ENTRIES,
+): RateLimiter {
   const store = new Map<string, Entry>();
+  const effectiveMaxEntries = Math.max(1, maxEntries);
   let callsSinceCleanup = 0;
 
   function cleanup(now: number) {
@@ -22,6 +28,16 @@ export function createRateLimiter(windowMs: number, max: number): RateLimiter {
     });
   }
 
+  function evictIfFull(now: number) {
+    if (store.size < effectiveMaxEntries) return;
+    cleanup(now);
+    while (store.size >= effectiveMaxEntries) {
+      const oldestKey = store.keys().next().value;
+      if (oldestKey === undefined) break;
+      store.delete(oldestKey);
+    }
+  }
+
   function isRateLimited(key: string): boolean {
     const now = Date.now();
 
@@ -34,11 +50,13 @@ export function createRateLimiter(windowMs: number, max: number): RateLimiter {
     const entry = store.get(key);
 
     if (!entry) {
+      evictIfFull(now);
       store.set(key, { count: 1, firstRequestAt: now });
       return false;
     }
 
     if (now - entry.firstRequestAt > windowMs) {
+      store.delete(key);
       store.set(key, { count: 1, firstRequestAt: now });
       return false;
     }

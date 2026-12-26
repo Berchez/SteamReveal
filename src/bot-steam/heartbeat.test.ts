@@ -88,6 +88,26 @@ describe('heartbeat writer', () => {
       handle.stop();
     }
   });
+
+  it('writes atomically via a per-pid temp file + rename (no leftover temp file)', () => {
+    const writeSpy = jest.spyOn(fs, 'writeFileSync');
+    const renameSpy = jest.spyOn(fs, 'renameSync');
+    const handle = startHeartbeat({
+      filePath,
+      intervalMs: 1000,
+      getStatus: () => ({ connected: true, steamId: null }),
+    });
+    try {
+      handle.beat();
+      const expectedTmp = `${filePath}.tmp-${process.pid}`;
+      expect(writeSpy).toHaveBeenCalledWith(expectedTmp, expect.any(String));
+      expect(renameSpy).toHaveBeenCalledWith(expectedTmp, filePath);
+      expect(fs.existsSync(expectedTmp)).toBe(false);
+      expect(fs.existsSync(filePath)).toBe(true);
+    } finally {
+      handle.stop();
+    }
+  });
 });
 
 describe('evaluateHeartbeat', () => {

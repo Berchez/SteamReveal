@@ -29,7 +29,8 @@ describe('SupportMe component', () => {
     | 'openStripe'
     | 'tradeLink'
     | 'sendSkin'
-    | 'dontAskAgain';
+    | 'dontAskAgain'
+    | 'close';
 
   beforeEach(() => {
     (useLocale as jest.Mock).mockReturnValue('pt');
@@ -44,6 +45,7 @@ describe('SupportMe component', () => {
         tradeLink: 'Trade link',
         sendSkin: 'Send skin',
         dontAskAgain: "Don't ask again",
+        close: 'Close',
       };
       return translations[key];
     });
@@ -124,12 +126,54 @@ describe('SupportMe component', () => {
       expect(screen.getByText('Support us')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /×/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(trackModalEvent).toHaveBeenCalledWith('support', 'closed');
     expect(mockOnClose).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByText("Don't ask again"));
     expect(trackModalEvent).toHaveBeenCalledWith('support', 'dismissed');
     expect(mockDontAskAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes an accessible dialog and closes on Escape while recording the closed beacon', async () => {
+    render(<SupportMe onClose={mockOnClose} dontAskAgain={mockDontAskAgain} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Support us')).toBeInTheDocument();
+    });
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const labelledBy = dialog.getAttribute('aria-labelledby');
+    expect(labelledBy).toBeTruthy();
+    expect(document.getElementById(labelledBy as string)).toHaveTextContent(
+      'Support us',
+    );
+
+    (trackModalEvent as jest.Mock).mockClear();
+    fireEvent.keyDown(document, { key: 'Escape', repeat: true });
+    expect(mockOnClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(trackModalEvent).toHaveBeenCalledWith('support', 'closed');
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the copy timeout on unmount', async () => {
+    const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+    const { unmount } = render(
+      <SupportMe onClose={mockOnClose} dontAskAgain={mockDontAskAgain} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Support us')).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('Copy'));
+    });
+
+    unmount();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
   });
 });

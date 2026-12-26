@@ -232,6 +232,86 @@ describe('parseRecordBody', () => {
       { location: { cityName: 'top-endpoint' }, probability: 100 },
     ]);
   });
+
+  it('restricts requesterLocale and requesterBrowserLanguage to safe language tags (invalid -> null)', () => {
+    const valid = parseRecordBody({
+      profile: { steamId: '76561198000000000' },
+      requesterLocale: 'pt-BR',
+      requesterBrowserLanguage: 'zh-Hans-CN',
+    });
+    expect(valid?.requesterLocale).toBe('pt-BR');
+    expect(valid?.requesterBrowserLanguage).toBe('zh-Hans-CN');
+
+    const hostile = parseRecordBody({
+      profile: { steamId: '76561198000000000' },
+      requesterLocale: '<img src=x>',
+      requesterBrowserLanguage: '<svg onload=alert(1)>',
+    });
+    expect(hostile?.requesterLocale).toBeNull();
+    expect(hostile?.requesterBrowserLanguage).toBeNull();
+
+    const oversized = parseRecordBody({
+      profile: { steamId: '76561198000000000' },
+      requesterLocale: 'abcde-fghij', // 11 chars > 10
+      requesterBrowserLanguage: 'a'.repeat(36), // 36 chars > 35
+    });
+    expect(oversized?.requesterLocale).toBeNull();
+    expect(oversized?.requesterBrowserLanguage).toBeNull();
+  });
+
+  it('bounds profile.cityId, durationMs, gamesSnapshot[].playtimeHours, and friends[].mutualCount', () => {
+    const validBoundary = parseRecordBody({
+      profile: {
+        steamId: '76561198000000000',
+        cityId: 'c'.repeat(64),
+      },
+      friends: [
+        { steamId: '76561198000000001', mutualCount: 0 },
+        { steamId: '76561198000000002', mutualCount: 10_000 },
+      ],
+      gamesSnapshot: [
+        { name: 'Zero', playtimeHours: 0 },
+        { name: 'Max', playtimeHours: 1_000_000 },
+      ],
+      durationMs: 3_600_000,
+    });
+    expect(validBoundary?.profile.cityId).toBe('c'.repeat(64));
+    expect(validBoundary?.friends).toHaveLength(2);
+    expect(validBoundary?.gamesSnapshot).toHaveLength(2);
+    expect(validBoundary?.durationMs).toBe(3_600_000);
+
+    const outOfRange = parseRecordBody({
+      profile: {
+        steamId: '76561198000000000',
+        cityId: 'c'.repeat(65),
+      },
+      friends: [
+        { steamId: '76561198000000001', mutualCount: -5 },
+        { steamId: '76561198000000002', mutualCount: 10_001 },
+        { steamId: '76561198000000003', mutualCount: 1e300 },
+      ],
+      gamesSnapshot: [
+        { name: 'Neg', playtimeHours: -5 },
+        { name: 'Huge', playtimeHours: 1_000_001 },
+        { name: 'Overflow', playtimeHours: 1e300 },
+      ],
+      durationMs: 3_600_001,
+    });
+    expect(outOfRange?.profile.cityId).toBeNull();
+    expect(outOfRange?.friends).toEqual([]);
+    expect(outOfRange?.gamesSnapshot).toEqual([]);
+    expect(outOfRange?.durationMs).toBeNull();
+
+    const negativeDurationAndNonFiniteCity = parseRecordBody({
+      profile: {
+        steamId: '76561198000000000',
+        cityId: Infinity,
+      },
+      durationMs: -5,
+    });
+    expect(negativeDurationAndNonFiniteCity?.profile.cityId).toBeNull();
+    expect(negativeDurationAndNonFiniteCity?.durationMs).toBeNull();
+  });
 });
 
 describe('parseCheaterBody', () => {
@@ -275,6 +355,26 @@ describe('parseCheaterBody', () => {
   it('returns null when searchId is missing or score is not a number', () => {
     expect(parseCheaterBody({ score: 10 })).toBeNull();
     expect(parseCheaterBody({ searchId: 'x', score: 'high' })).toBeNull();
+  });
+
+  it('rejects oversized searchId (> 64 chars) and bounds bannedFriendsCount to 0..10000', () => {
+    expect(
+      parseCheaterBody({ searchId: 'x'.repeat(64), score: 10, bannedFriendsCount: 10_000 }),
+    ).toEqual({
+      searchId: 'x'.repeat(64),
+      score: 10,
+      bannedFriendsCount: 10_000,
+    });
+    expect(parseCheaterBody({ searchId: 'x'.repeat(65), score: 10 })).toBeNull();
+    expect(
+      parseCheaterBody({ searchId: 'x', score: 10, bannedFriendsCount: -5 }),
+    ).toEqual({ searchId: 'x', score: 10, bannedFriendsCount: null });
+    expect(
+      parseCheaterBody({ searchId: 'x', score: 10, bannedFriendsCount: 1e300 }),
+    ).toEqual({ searchId: 'x', score: 10, bannedFriendsCount: null });
+    expect(
+      parseCheaterBody({ searchId: 'x', score: 10, bannedFriendsCount: 10_001 }),
+    ).toEqual({ searchId: 'x', score: 10, bannedFriendsCount: null });
   });
 });
 
@@ -342,6 +442,15 @@ describe('parseFriendGcNamesBody', () => {
     expect(
       parseFriendGcNamesBody({ searchId: 'x', gcNames })?.gcNames,
     ).toHaveLength(1000);
+  });
+
+  it('rejects oversized searchId (> 64 chars)', () => {
+    expect(
+      parseFriendGcNamesBody({ searchId: 'x'.repeat(64), gcNames: [] }),
+    ).toEqual({ searchId: 'x'.repeat(64), gcNames: [] });
+    expect(
+      parseFriendGcNamesBody({ searchId: 'x'.repeat(65), gcNames: [] }),
+    ).toBeNull();
   });
 });
 

@@ -3,6 +3,7 @@ import { CsStats, LeetifyV3Profile } from '@/@types/csStatsTypes';
 import { formatWinrate, normalize, sharedHeaders } from './helpers';
 
 const LEETIFY_V3_BASE = 'https://api-public.cs-prod.leetify.com';
+const LEETIFY_TIMEOUT_MS = 8000;
 
 /**
  * Fetches the fields that come directly from /v3/profile.
@@ -14,7 +15,11 @@ const fetchV3Profile = async (
   try {
     const { data } = await axios.get<LeetifyV3Profile>(
       `${LEETIFY_V3_BASE}/v3/profile`,
-      { params: { steam64_id: steam64Id }, headers: sharedHeaders },
+      {
+        params: { steam64_id: steam64Id },
+        headers: sharedHeaders,
+        timeout: LEETIFY_TIMEOUT_MS,
+      },
     );
 
     if (!data) return null;

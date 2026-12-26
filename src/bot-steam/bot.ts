@@ -261,6 +261,11 @@ export class WatchBot {
     this.listenersAttached = true;
 
     this.client.on('loggedOn', () => {
+      if (this.stopped) return;
+      if (this.reconnectTimer !== null) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
       this.connected = true;
       this.reconnectAttempts = 0;
       this.logger.info('[WatchBot] logged on to Steam');
@@ -502,9 +507,9 @@ export class WatchBot {
    */
   private autoAcceptRefusal(): string | null {
     const friends = this.countFriends();
-    if (friends >= this.autoAcceptFriendCap) {
+    if (friends + this.acceptInFlight.size >= this.autoAcceptFriendCap) {
       return (
-        `friend cap reached (friends=${friends} cap=${this.autoAcceptFriendCap}): ` +
+        `friend cap reached (friends=${friends} inFlight=${this.acceptInFlight.size} cap=${this.autoAcceptFriendCap}): ` +
         `refusing auto-accept — operator action required (raise the bot account level / shard to a second bot)`
       );
     }
@@ -645,6 +650,7 @@ export class WatchBot {
       );
       // eslint-disable-next-line no-restricted-syntax
       for (let index = 0; index < pending.length; index += 1) {
+        if (this.stopped || !this.connected) break;
         // Pre-check so the sweep stops with ONE log line instead of one
         // REFUSED line per deferred request (acceptFriendRequest re-checks
         // anyway for the live-event path — belt and suspenders, same verdict).

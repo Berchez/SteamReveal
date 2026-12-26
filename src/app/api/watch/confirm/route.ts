@@ -5,7 +5,7 @@ import { errorResponse } from '@/lib/apiError';
 import logRouteError from '@/lib/logRouteError';
 import { sanitizeError } from '@/lib/sanitizeError';
 import { createRateLimiter, getRequestIp } from '@/lib/rateLimit';
-import { saveWatchSession } from '@/lib/watch/session';
+import { getSessionPassword, saveWatchSession } from '@/lib/watch/session';
 import checkSameOrigin from '@/lib/watch/csrf';
 import { isWatchTokenShape } from '@/lib/watch/tokens';
 import { resolveLocaleHome } from '@/lib/watch/loginNext';
@@ -150,9 +150,11 @@ const confirmPageResponse = (html: string): Response =>
       // same-origin. DENY outright instead of relying on the global
       // SAMEORIGIN. Belt and suspenders (legacy + modern engines).
       'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
-      'Content-Security-Policy': "frame-ancestors 'none'",
+      'Content-Security-Policy':
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     },
   });
 
@@ -291,6 +293,20 @@ export async function POST(req: Request) {
     return homeRedirect(req, null, 'error');
   }
 
+  // Validate session secret BEFORE burning the single-use token so a
+  // misconfigured SESSION_SECRET fails loudly (500) without stranding a
+  // valid user link.
+  try {
+    getSessionPassword();
+  } catch (configError) {
+    logRouteError('watchConfirm:config', sanitizeError(configError));
+    return errorResponse(
+      'Internal server error while confirming watch.',
+      500,
+      'INTERNAL_ERROR',
+    );
+  }
+
   try {
     const steamId = await consumeConfirmToken(hashConfirmToken(token));
     if (steamId === null) {
@@ -341,8 +357,11 @@ export async function POST(req: Request) {
         // Audit only a session that actually exists: recording last_login_at
         // for a seal that failed would overcount logins.
         await auditConfirmLogin(steamId, locale);
-      } catch {
-        // Session failure is non-fatal; landing page still works.
+      } catch (sessionError) {
+        // Session failure is non-fatal; landing page still works, but log loudly.
+        logRouteError('watchConfirm:session', sanitizeError(sessionError), {
+          steamId,
+        });
       }
       return homeRedirect(req, locale, 'ok');
     }

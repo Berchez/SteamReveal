@@ -65,3 +65,27 @@ describe('next/image remote allowlist (Steam avatars)', () => {
     );
   });
 });
+
+describe('global security headers', () => {
+  it.each([
+    ['X-Frame-Options', 'SAMEORIGIN'],
+    ['X-Content-Type-Options', 'nosniff'],
+    ['Referrer-Policy', 'strict-origin-when-cross-origin'],
+    ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()'],
+  ])('sets %s: %s on /(.*)', (key, value) => {
+    const source = readNextConfig();
+    const globalBlockMatch =
+      /source\s*:\s*['"]\/\(\.\*\)['"][\s\S]*?headers\s*:\s*\[([\s\S]*?)\]/.exec(
+        source,
+      );
+    expect(globalBlockMatch).not.toBeNull();
+    const block = globalBlockMatch ? globalBlockMatch[1] : '';
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedValue = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(
+      new RegExp(
+        `key\\s*:\\s*['"]${escapedKey}['"][\\s\\S]*?value\\s*:\\s*['"]${escapedValue}['"]`,
+      ).test(block),
+    ).toBe(true);
+  });
+});

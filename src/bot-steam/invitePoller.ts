@@ -377,8 +377,10 @@ export const startInvitePoller = (
   };
   const timer = setInterval(() => {
     pollOnce().then(
-      () => {
-        markBotPassHealthy('invite poll pass failed');
+      (report) => {
+        if (!report.skipped) {
+          markBotPassHealthy('invite poll pass failed');
+        }
       },
       (error: unknown) => {
         logBotPassError(logger, 'invite poll pass failed', error);

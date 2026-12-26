@@ -3,6 +3,7 @@ import { CsStats, LeetifyLegacyProfile } from '@/@types/csStatsTypes';
 import { calculateWinrateFromGames, normalize, sharedHeaders } from './helpers';
 
 const LEETIFY_LEGACY_BASE = 'https://api.cs-prod.leetify.com';
+const LEETIFY_TIMEOUT_MS = 8000;
 
 const fetchLegacyProfile = async (
   target: string,
@@ -10,12 +11,12 @@ const fetchLegacyProfile = async (
   try {
     const { data } = await axios.get<LeetifyLegacyProfile>(
       `${LEETIFY_LEGACY_BASE}/api/profile/id/${target}`,
-      { headers: sharedHeaders },
+      { headers: sharedHeaders, timeout: LEETIFY_TIMEOUT_MS },
     );
 
     if (!data) return null;
 
-    const games = data.games ?? [];
+    const games = Array.isArray(data.games) ? data.games : [];
 
     // ── Aggregate game-level stats safely using reduce ──────────
     const { totalKills, totalDeaths, totalRounds } = games.reduce(
@@ -24,13 +25,19 @@ const fetchLegacyProfile = async (
           return acc;
         }
 
-        const kills = Number(game.kills ?? 0);
-        const deaths = Number(game.deaths ?? 0);
+        const rawKills = Number(game.kills ?? 0);
+        const rawDeaths = Number(game.deaths ?? 0);
+        const kills = Number.isFinite(rawKills) ? rawKills : 0;
+        const deaths = Number.isFinite(rawDeaths) ? rawDeaths : 0;
 
-        const rounds =
-          Array.isArray(game.scores) && game.scores.length === 2
-            ? Number(game.scores[0] ?? 0) + Number(game.scores[1] ?? 0)
-            : 0;
+        let rounds = 0;
+        if (Array.isArray(game.scores) && game.scores.length === 2) {
+          const scoreA = Number(game.scores[0] ?? 0);
+          const scoreB = Number(game.scores[1] ?? 0);
+          if (Number.isFinite(scoreA) && Number.isFinite(scoreB)) {
+            rounds = scoreA + scoreB;
+          }
+        }
 
         return {
           totalKills: acc.totalKills + kills,
@@ -44,23 +51,30 @@ const fetchLegacyProfile = async (
     let kd = '';
 
     if (totalDeaths > 0) {
-      kd = (totalKills / totalDeaths).toFixed(2);
-    } else if (totalKills > 0) {
+      const ratio = totalKills / totalDeaths;
+      kd = Number.isFinite(ratio) ? ratio.toFixed(2) : '';
+    } else if (totalKills > 0 && Number.isFinite(totalKills)) {
       kd = totalKills.toFixed(2);
     }
 
-    const killsPerRound =
-      totalRounds > 0 ? (totalKills / totalRounds).toFixed(2) : '';
+    const kpr = totalRounds > 0 ? totalKills / totalRounds : Number.NaN;
+    const killsPerRound = Number.isFinite(kpr) ? kpr.toFixed(2) : '';
+
+    const rawLeetify = data.recentGameRatings?.leetify;
+    const leetifyScaled =
+      rawLeetify != null && Number.isFinite(Number(rawLeetify))
+        ? Number(rawLeetify) * 100
+        : undefined;
+
+    const rawGamesPlayed = data.recentGameRatings?.gamesPlayed;
+    const totalMatches =
+      rawGamesPlayed != null && Number.isFinite(Number(rawGamesPlayed))
+        ? Number(rawGamesPlayed)
+        : games.length;
 
     return {
-      leetifyRating: normalize(
-        data.recentGameRatings?.leetify != null
-          ? data.recentGameRatings.leetify * 100
-          : undefined,
-      ),
-      totalMatches: normalize(
-        data.recentGameRatings?.gamesPlayed ?? games.length,
-      ),
+      leetifyRating: normalize(leetifyScaled),
+      totalMatches: normalize(totalMatches),
       winrate: normalize(calculateWinrateFromGames(games)),
       kd: normalize(kd),
       killsPerRound: normalize(killsPerRound),

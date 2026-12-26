@@ -31,6 +31,7 @@ describe('GET /api/auth/steam/login', () => {
     );
 
     expect(res.status).toBe(302);
+    expect(res.headers.get('cache-control')).toBe('no-store');
     const location = res.headers.get('location');
     expect(location).toContain('https://steamcommunity.com/openid/login');
     const url = new URL(location as string);

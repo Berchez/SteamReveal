@@ -1,6 +1,17 @@
 import badWordsArr from './utils/badWords';
 import getProfileComments from './utils/getProfileComments';
 
+const escapeRegExp = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const BAD_WORD_PATTERNS = badWordsArr.map(
+  (word) =>
+    new RegExp(
+      `(?<![\\p{L}\\p{N}_])${escapeRegExp(word)}(?![\\p{L}\\p{N}_])`,
+      'gu',
+    ),
+);
+
 const getBadCommentsScore = async (target: string): Promise<number> => {
   try {
     const allComments = await getProfileComments(target);
@@ -9,8 +20,8 @@ const getBadCommentsScore = async (target: string): Promise<number> => {
     const totalScore = allCommentsText.reduce((total, comment) => {
       const normalized = comment.toLowerCase();
 
-      const commentScore = badWordsArr.reduce((score, word) => {
-        const matches = normalized.match(new RegExp(`\\b${word}\\b`, 'g'));
+      const commentScore = BAD_WORD_PATTERNS.reduce((score, pattern) => {
+        const matches = normalized.match(pattern);
         return score + (matches ? matches.length : 0);
       }, 0);
 

@@ -4,8 +4,15 @@ import axios from 'axios';
 import { errorResponse } from '@/lib/apiError';
 import logRouteError from '@/lib/logRouteError';
 import GC_NAME_CACHE_SECONDS from '@/lib/gamersClubNameCache';
+import { createRateLimiter, getRequestIp } from '@/lib/rateLimit';
+import { isSteamId64 } from '@/lib/steamId';
 
 export const revalidate = 0;
+
+const PROXY_TIMEOUT_MS = 15_000;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 60;
+const rateLimiter = createRateLimiter(RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX);
 
 type GcNameLookup = {
   gcName: string | null;
@@ -58,7 +65,7 @@ const fetchGcNameFromProxy = async (
     });
     const targetUrl = `${cleanedUrl}/api/gamersclub/${encodeURIComponent(steamId)}?${queryParams.toString()}`;
     const response = await axios.get(targetUrl, {
-      timeout: 60000,
+      timeout: PROXY_TIMEOUT_MS,
     });
 
     if (response.status !== 200 || !response.data) {
@@ -112,11 +119,27 @@ const getGcNameForRequest = (steamId: string, allowScrape: boolean) =>
     : getGcNameCached(steamId, allowScrape);
 
 export async function POST(req: Request) {
-  try {
-    const body = await req.json();
-    const { steamId, allowScrape: rawAllowScrape } = body;
+  const ip = getRequestIp(req);
+  if (rateLimiter.isRateLimited(ip)) {
+    return errorResponse(
+      'Too many requests. Try again later.',
+      429,
+      'RATE_LIMITED',
+    );
+  }
 
-    if (!steamId || typeof steamId !== 'string') {
+  try {
+    const body: unknown = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponse('Invalid request body.', 400, 'INVALID_REQUEST');
+    }
+
+    const { steamId, allowScrape: rawAllowScrape } = body as {
+      steamId?: unknown;
+      allowScrape?: unknown;
+    };
+
+    if (!isSteamId64(steamId)) {
       return errorResponse(
         'Invalid or missing steamId parameter',
         400,

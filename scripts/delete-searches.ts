@@ -302,13 +302,19 @@ const DELETE_CHILD_TABLES = [
 
 /**
  * Tables allowed to reference searches beyond the six deleted children:
- * watch_events (bot delivery/audit log, no FK by design) and
- * login_funnel_events.search_id (best-effort correlation, no FK by
+ * watch_events (bot delivery/audit log, no FK by design),
+ * login_funnel_events.search_id, login_popup_events.search_id, and
+ * ban_watch_subscriptions.search_id (best-effort correlation, no FK by
  * design) intentionally survive a cleanup. Anything ELSE with a
  * search_id column is schema drift the hardcoded list does not know
  * about — the runtime probe below fails loudly instead of leaking it.
  */
-const KNOWN_SEARCH_ID_AUDIT_TABLES = ['watch_events', 'login_funnel_events'];
+const KNOWN_SEARCH_ID_AUDIT_TABLES = [
+  'watch_events',
+  'login_funnel_events',
+  'ban_watch_subscriptions',
+  'login_popup_events',
+];
 
 const KNOWN_SEARCH_ID_TABLES = new Set([
   ...DELETE_CHILD_TABLES,
@@ -486,7 +492,7 @@ export const assertNoUnknownSearchIdReferences = async (
     // eslint-disable-next-line no-await-in-loop
     const counts: Array<{ rows: Array<{ n: unknown }> }> = await client.batch(
       unknown.map((table) => ({
-        sql: `SELECT COUNT(*) AS n FROM "${table}" WHERE search_id IN (${placeholders})`,
+        sql: `SELECT COUNT(*) AS n FROM "${table.replace(/"/g, '""')}" WHERE search_id IN (${placeholders})`,
         args: chunk,
       })),
     );

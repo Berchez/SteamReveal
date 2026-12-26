@@ -45,6 +45,21 @@ describe('createRateLimiter', () => {
       jest.useRealTimers();
     }
   });
+
+  it('evicts oldest keys FIFO when maxEntries cap is reached', () => {
+    const limiter = createRateLimiter(60_000, 1, 2);
+
+    expect(limiter.isRateLimited('ip-1')).toBe(false);
+    expect(limiter.isRateLimited('ip-1')).toBe(true); // ip-1 is blocked
+    expect(limiter.isRateLimited('ip-2')).toBe(false);
+    // Inserting ip-3 hits maxEntries=2 -> evicts oldest key (ip-1), keeps ip-2
+    expect(limiter.isRateLimited('ip-3')).toBe(false);
+
+    // ip-2 should still be tracked and blocked
+    expect(limiter.isRateLimited('ip-2')).toBe(true);
+    // ip-1 was evicted so it starts fresh (and evicts ip-2)
+    expect(limiter.isRateLimited('ip-1')).toBe(false);
+  });
 });
 
 describe('getRequestIp', () => {

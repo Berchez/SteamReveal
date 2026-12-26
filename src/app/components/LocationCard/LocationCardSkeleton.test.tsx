@@ -3,6 +3,11 @@ import '@testing-library/jest-dom';
 import React from 'react';
 
 import { render } from '@testing-library/react';
+import { useTranslations } from 'next-intl';
+
+jest.mock('next-intl', () => ({
+  useTranslations: jest.fn(),
+}));
 
 const mockRandomUUID = jest.fn(() => 'test-uuid');
 
@@ -16,6 +21,11 @@ Object.defineProperty(globalThis, 'crypto', {
 const LocationCardSkeleton = require('./LocationCardSkeleton').default;
 
 describe('LocationCardSkeleton', () => {
+  beforeEach(() => {
+    (useTranslations as jest.Mock).mockReturnValue((key: string) =>
+      key === 'providedByUser' ? 'Fornecido pelo usuário:' : key,
+    );
+  });
   it('does not render the "provided by user" line when providedLocation starts empty, but always reserves the map area', () => {
     const { queryByTestId } = render(
       <LocationCardSkeleton providedLocation={{}} />,
@@ -103,5 +113,27 @@ describe('LocationCardSkeleton', () => {
     );
 
     expect(queryByText('Sao Paulo,')).not.toBeInTheDocument();
+  });
+
+  it('uses the translated providedByUser label instead of a hardcoded English string', () => {
+    const { getByTestId } = render(
+      <LocationCardSkeleton
+        providedLocation={{
+          countryName: 'Brazil',
+          countryCode: 'BR',
+        }}
+      />,
+    );
+
+    expect(getByTestId('location-skeleton-provided')).toHaveTextContent(
+      'Fornecido pelo usuário:',
+    );
+  });
+
+  it('uses responsive width classes (w-full max-w-80) so rows never overflow 320px viewports', () => {
+    const { container } = render(<LocationCardSkeleton providedLocation={{}} />);
+
+    expect(container.querySelector('.w-80')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('.w-full.max-w-80')).toHaveLength(3);
   });
 });

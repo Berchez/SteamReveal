@@ -20,6 +20,7 @@ function SearchInput({
         onChange={onChange}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
+        aria-label={placeholder}
         {...rest}
       />
       <button
@@ -28,6 +29,7 @@ function SearchInput({
         className="absolute right-2 top-1/2 -translate-y-1/2 h-9 px-4 rounded-full bg-purple-600 hover:bg-purple-700/90 text-white font-semibold flex items-center gap-2 text-xs md:text-sm"
       >
         <svg
+          aria-hidden="true"
           xmlns="http://www.w3.org/2000/svg"
           width="16"
           height="16"

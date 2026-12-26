@@ -160,6 +160,64 @@ describe('UserCard Component', () => {
     });
   });
 
+  it('ignores stale getLocationDetails resolution after location props change', async () => {
+    let resolveFirst: (value: unknown) => void = () => {};
+    let resolveSecond: (value: unknown) => void = () => {};
+
+    (getLocationDetails as jest.Mock)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    const friendA = Object.assign({}, mockFriend, {
+      countryCode: 'us',
+      stateCode: 'CA',
+      cityID: '1',
+    });
+    const friendB = Object.assign({}, mockFriend, {
+      countryCode: 'br',
+      stateCode: 'SP',
+      cityID: '2',
+    });
+
+    const { rerender } = render(<UserCard friend={friendA} itsTargetUser={false} />);
+
+    rerender(<UserCard friend={friendB} itsTargetUser={false} />);
+
+    await act(async () => {
+      resolveSecond({
+        city: { name: 'Sao Paulo' },
+        state: { name: 'SP' },
+        country: { name: 'Brazil' },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Sao Paulo, SP, Brazil/i)).toBeInTheDocument();
+    });
+
+    // Late resolution of friendA's request must not overwrite friendB's location.
+    await act(async () => {
+      resolveFirst({
+        city: { name: 'San Francisco' },
+        state: { name: 'California' },
+        country: { name: 'United States' },
+      });
+    });
+
+    expect(screen.getByText(/Sao Paulo, SP, Brazil/i)).toBeInTheDocument();
+    expect(screen.queryByText(/San Francisco/i)).not.toBeInTheDocument();
+  });
+
   it('renders the probability, count, and URL if provided', async () => {
     await act(async () => {
       render(

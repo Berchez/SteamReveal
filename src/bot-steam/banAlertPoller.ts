@@ -159,19 +159,26 @@ export const pollBanAlertQueueOnce = async (
     event: BanAlertQueueEvent,
     reason: string,
   ): Promise<void> => {
-    // A drop that fails to land (row left 'claimed' under us) is loud but
-    // not fatal: the stale sweep requeues it and the gates re-evaluate.
-    // eslint-disable-next-line no-await-in-loop
-    const settled = await dal.markEventDropped(event.id);
-    if (settled) {
-      report.dropped += 1;
-      logger.info(
-        `[WatchBot] ban-alert dropped: steamId=${event.steamId} eventId=${event.id} reason=${reason}`,
-      );
-    } else {
+    // A drop that fails to land (row left 'claimed' under us, or a
+    // transient DB blip) is loud but not fatal: the stale sweep requeues
+    // it and the gates re-evaluate, while remaining events still process.
+    try {
+      const settled = await dal.markEventDropped(event.id);
+      if (settled) {
+        report.dropped += 1;
+        logger.info(
+          `[WatchBot] ban-alert dropped: steamId=${event.steamId} eventId=${event.id} reason=${reason}`,
+        );
+      } else {
+        report.errors.push({
+          eventId: event.id,
+          message: `drop did not land (not claimed anymore): ${reason}`,
+        });
+      }
+    } catch (error) {
       report.errors.push({
         eventId: event.id,
-        message: `drop did not land (not claimed anymore): ${reason}`,
+        message: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -352,8 +359,10 @@ export const startBanAlertPoller = (
   };
   const timer = setInterval(() => {
     pollOnce().then(
-      () => {
-        markBotPassHealthy('ban-alert poll pass failed');
+      (report) => {
+        if (!report.skipped) {
+          markBotPassHealthy('ban-alert poll pass failed');
+        }
       },
       (error: unknown) => {
         logBotPassError(logger, 'ban-alert poll pass failed', error);

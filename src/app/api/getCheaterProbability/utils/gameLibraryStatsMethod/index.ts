@@ -1,10 +1,12 @@
 import getSteamApiKey from '@/lib/getSteamApiKey';
 import SteamAPI from 'steamapi';
 import { isPrivateLibraryShapeError } from '@/lib/isBenignOwnedGamesError';
+import withTimeout from '@/lib/withTimeout';
 import { getAccountAge } from '@/app/api/getCheaterProbability/utils/utils';
 
 const steam = new SteamAPI(getSteamApiKey() ?? '');
 const CS2_ID = 730;
+const STEAM_CALL_TIMEOUT_MS = 8_000;
 
 const MASKED_ZERO_PLAYTIME_MIN_AGE_YEARS = 1;
 
@@ -22,12 +24,16 @@ const hasAnyPositivePlaytime = (
 
 const getGameLibraryStats = async (target: string) => {
   try {
-    const allGamesArr = await steam.getUserOwnedGames(target);
+    const allGamesArr = await withTimeout(
+      steam.getUserOwnedGames(target),
+      'gameLibraryStats:getUserOwnedGames',
+      STEAM_CALL_TIMEOUT_MS,
+    );
     if (!Array.isArray(allGamesArr)) {
       console.warn('Invalid response from getUserOwnedGames:', allGamesArr);
       return { playTime: -1, totalGamesCount: -1 };
     }
-    const cs2Game = allGamesArr.find((gameObj) => gameObj.game.id === CS2_ID);
+    const cs2Game = allGamesArr.find((gameObj) => gameObj?.game?.id === CS2_ID);
 
     // Steam masks ALL playtime as 0 across the whole library when the
     // account hides its "Game Details" (hours), even though the games list
@@ -44,7 +50,11 @@ const getGameLibraryStats = async (target: string) => {
     ) {
       let accountIsFresh = true;
       try {
-        const summary = await steam.getUserSummary(target);
+        const summary = await withTimeout(
+          steam.getUserSummary(target),
+          'gameLibraryStats:getUserSummary',
+          STEAM_CALL_TIMEOUT_MS,
+        );
         const resolved = Array.isArray(summary) ? summary[0] : summary;
         const age = resolved ? getAccountAge(resolved) : undefined;
         if (typeof age === 'number' && !Number.isNaN(age)) {

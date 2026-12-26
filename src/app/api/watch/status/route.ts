@@ -28,6 +28,17 @@ const statusRateLimiter = createRateLimiter(
   RATE_LIMIT_MAX,
 );
 
+const STATUS_RESPONSE_HEADERS = {
+  'Cache-Control': 'private, no-store',
+  Vary: 'Cookie',
+};
+
+const withStatusHeaders = (response: NextResponse): NextResponse => {
+  response.headers.set('Cache-Control', STATUS_RESPONSE_HEADERS['Cache-Control']);
+  response.headers.set('Vary', STATUS_RESPONSE_HEADERS.Vary);
+  return response;
+};
+
 /**
  * Confirm-link state for the resend UI, read from the signup account row.
  * The rule itself lives in @/lib/watch/confirmLinkState (shared with the
@@ -85,32 +96,42 @@ export async function GET(req: Request) {
   // App Router only routes GET here; kept as defense-in-depth (and so unit
   // tests can invoke GET() directly with other methods).
   if (req.method !== 'GET') {
-    return errorResponse('Method not allowed.', 405, 'METHOD_NOT_ALLOWED');
+    return withStatusHeaders(
+      errorResponse('Method not allowed.', 405, 'METHOD_NOT_ALLOWED'),
+    );
   }
 
   if (statusRateLimiter.isRateLimited(getRequestIp(req))) {
-    return errorResponse('Too many requests.', 429, 'RATE_LIMITED');
+    return withStatusHeaders(
+      errorResponse('Too many requests.', 429, 'RATE_LIMITED'),
+    );
   }
 
   if (new URL(req.url).searchParams.has('steamId')) {
-    return errorResponse(
-      'Invalid request: steamId comes from the login session, not the query string.',
-      400,
-      'INVALID_REQUEST',
+    return withStatusHeaders(
+      errorResponse(
+        'Invalid request: steamId comes from the login session, not the query string.',
+        400,
+        'INVALID_REQUEST',
+      ),
     );
   }
 
   const session = await resolveWatchSession(cookies());
   if (session.status === 'error') {
     logRouteError('watchStatus', sanitizeError(session.error));
-    return errorResponse(
-      'Internal server error while reading watch status.',
-      500,
-      'INTERNAL_ERROR',
+    return withStatusHeaders(
+      errorResponse(
+        'Internal server error while reading watch status.',
+        500,
+        'INTERNAL_ERROR',
+      ),
     );
   }
   if (session.status === 'unauthenticated') {
-    return errorResponse('Login required.', 401, 'UNAUTHENTICATED');
+    return withStatusHeaders(
+      errorResponse('Login required.', 401, 'UNAUTHENTICATED'),
+    );
   }
   const { steamId } = session;
 
@@ -126,15 +147,17 @@ export async function GET(req: Request) {
         status: status ?? 'none',
         ...confirmState,
       },
-      { status: 200 },
+      { status: 200, headers: STATUS_RESPONSE_HEADERS },
     );
   } catch (error) {
     // steamId is public data (searchable on the site), safe to log.
     logRouteError('watchStatus', sanitizeError(error), { steamId });
-    return errorResponse(
-      'Internal server error while reading watch status.',
-      500,
-      'INTERNAL_ERROR',
+    return withStatusHeaders(
+      errorResponse(
+        'Internal server error while reading watch status.',
+        500,
+        'INTERNAL_ERROR',
+      ),
     );
   }
 }

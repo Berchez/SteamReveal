@@ -1,5 +1,6 @@
 import type { SearchRecord } from '../src/lib/analytics/types';
 import { normalizeFriendsVisibility } from '../src/lib/analytics/friendsVisibility';
+import { normalizeCountryCode } from '../src/lib/countryFlag';
 import {
   filterValidFriends,
   filterValidGames,
@@ -88,7 +89,7 @@ export function buildStatements(record: SearchRecord): Statement[] {
     args: [
       record.id,
       record.requesterLocale ?? null,
-      record.requesterCountry ?? null,
+      normalizeCountryCode(record.requesterCountry),
       record.requesterBrowserLanguage ?? null,
       record.device ?? null,
       normalizeFriendsVisibility(record.friendsVisibility),
