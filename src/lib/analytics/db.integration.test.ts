@@ -116,6 +116,26 @@ const HISTORY_ONLY_MIGRATION_SQL = fs.readFileSync(
   'utf8',
 );
 
+const BAN_WATCH_MIGRATION_SQL = fs.readFileSync(
+  path.join(__dirname, 'migrations', '012_ban_watch.sql'),
+  'utf8',
+);
+
+const BAN_WATCH_SWEEP_INDEX_MIGRATION_SQL = fs.readFileSync(
+  path.join(__dirname, 'migrations', '013_ban_watch_sweep_index.sql'),
+  'utf8',
+);
+
+const PROFILES_STEAM_ID_INDEX_MIGRATION_SQL = fs.readFileSync(
+  path.join(__dirname, 'migrations', '016_profiles_steam_id_index.sql'),
+  'utf8',
+);
+
+const BAN_WATCH_ALERT_STATE_MIGRATION_SQL = fs.readFileSync(
+  path.join(__dirname, 'migrations', '022_ban_watch_alert_state.sql'),
+  'utf8',
+);
+
 // In-memory: one connection, one database, nothing to clean up afterwards.
 const DATABASE_URL = 'file::memory:';
 
@@ -177,6 +197,11 @@ type DbApi = {
   getBotHeartbeat: typeof import('./db').getBotHeartbeat;
   clearConfirmToken: typeof import('./db').clearConfirmToken;
   issueConfirmTokenIfAbsent: typeof import('./db').issueConfirmTokenIfAbsent;
+  createBanSubscription: typeof import('./db').createBanSubscription;
+  listUnnotifiedBanSubscriptions: typeof import('./db').listUnnotifiedBanSubscriptions;
+  listBanAlertsForSubscriber: typeof import('./db').listBanAlertsForSubscriber;
+  getBanSubscriptionById: typeof import('./db').getBanSubscriptionById;
+  recordBanReveal: typeof import('./db').recordBanReveal;
 };
 
 /**
@@ -367,6 +392,24 @@ describe('analytics db integration against real libSQL', () => {
     )) {
       await db.executeForTests(statement);
     }
+    for (const statement of splitSqlStatements(BAN_WATCH_MIGRATION_SQL)) {
+      await db.executeForTests(statement);
+    }
+    for (const statement of splitSqlStatements(
+      BAN_WATCH_SWEEP_INDEX_MIGRATION_SQL,
+    )) {
+      await db.executeForTests(statement);
+    }
+    for (const statement of splitSqlStatements(
+      PROFILES_STEAM_ID_INDEX_MIGRATION_SQL,
+    )) {
+      await db.executeForTests(statement);
+    }
+    for (const statement of splitSqlStatements(
+      BAN_WATCH_ALERT_STATE_MIGRATION_SQL,
+    )) {
+      await db.executeForTests(statement);
+    }
   });
 
   beforeEach(async () => {
@@ -387,6 +430,9 @@ describe('analytics db integration against real libSQL', () => {
     await db.executeForTests('DELETE FROM login_popup_events');
     // Modal table likewise (no FKs by design).
     await db.executeForTests('DELETE FROM modal_events');
+    await db.executeForTests('DELETE FROM ban_watch_reveals');
+    await db.executeForTests('DELETE FROM ban_watch_subscriptions');
+    await db.executeForTests('DELETE FROM ban_watch_targets');
   });
 
   afterAll(async () => {
@@ -2965,6 +3011,184 @@ describe('analytics db integration against real libSQL', () => {
           "INSERT INTO modal_events (modal, event, created_at) VALUES ('sponsor', 'hovered', '2026-02-01T00:00:00.000Z')",
         ),
       ).rejects.toThrow();
+    });
+  });
+
+  describe('migration 022_ban_watch_alert_state.sql backfill against real libSQL', () => {
+    it('backfills preexisting_ban and earliest revealed_at from pre-022 rows', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { createClient } = require('@libsql/client');
+      const client = createClient({ url: 'file::memory:' });
+      try {
+        const banWatchSql = fs.readFileSync(
+          path.join(__dirname, 'migrations', '012_ban_watch.sql'),
+          'utf8',
+        );
+        for (const stmt of splitSqlStatements(MIGRATION_SQL)) {
+          // eslint-disable-next-line no-await-in-loop
+          await client.execute(stmt);
+        }
+        for (const stmt of splitSqlStatements(banWatchSql)) {
+          // eslint-disable-next-line no-await-in-loop
+          await client.execute(stmt);
+        }
+
+        const sub = '76561198000000001';
+        await client.execute({
+          sql: `INSERT INTO ban_watch_subscriptions
+                (id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at)
+                VALUES
+                  (1, ?, '76561198000000011', NULL, '2026-09-25T14:03:51.664Z', '2026-09-25T14:03:51.664Z'),
+                  (2, ?, '76561198000000012', NULL, '2026-09-26T19:11:04.284Z', '2026-09-26T19:11:04.735Z'),
+                  (3, ?, '76561198000000013', NULL, '2026-10-01T00:00:00.000Z', '2026-10-02T00:00:00.000Z'),
+                  (4, ?, '76561198000000014', NULL, '2026-10-05T00:00:00.000Z', NULL)`,
+          args: [sub, sub, sub, sub],
+        });
+        await client.execute({
+          sql: `INSERT INTO ban_watch_reveals (subscriber_steam_id, target_steam_id, clicked_at)
+                VALUES
+                  (?, '76561198000000012', '2026-10-31T10:00:00.000Z'),
+                  (?, '76561198000000012', '2026-09-26T19:14:00.000Z')`,
+          args: [sub, sub],
+        });
+
+        const migration022Sql = fs.readFileSync(
+          path.join(__dirname, 'migrations', '022_ban_watch_alert_state.sql'),
+          'utf8',
+        );
+        for (const stmt of splitSqlStatements(migration022Sql)) {
+          // eslint-disable-next-line no-await-in-loop
+          await client.execute(stmt);
+        }
+
+        const result = await client.execute(
+          'SELECT id, preexisting_ban, revealed_at FROM ban_watch_subscriptions ORDER BY id ASC',
+        );
+        expect(result.rows).toEqual([
+          { id: 1, preexisting_ban: 1, revealed_at: null },
+          {
+            id: 2,
+            preexisting_ban: 0,
+            revealed_at: '2026-09-26T19:14:00.000Z',
+          },
+          { id: 3, preexisting_ban: 0, revealed_at: null },
+          { id: 4, preexisting_ban: 0, revealed_at: null },
+        ]);
+      } finally {
+        client.close();
+      }
+    });
+  });
+
+  describe('ban-watch alert state against real libSQL', () => {
+    const SUB = '76561198000000001';
+    const TARGET_A = '76561198000000011';
+    const TARGET_B = '76561198000000012';
+    const TARGET_C = '76561198000000013';
+
+    it('excludes preexisting bans from both sweep queue and web inbox', async () => {
+      const { subscription } = await db.createBanSubscription(
+        SUB,
+        TARGET_A,
+        null,
+        true,
+      );
+      expect(subscription.preexistingBan).toBe(true);
+      expect(subscription.notifiedAt).not.toBeNull();
+      await expect(db.listUnnotifiedBanSubscriptions(TARGET_A)).resolves.toEqual(
+        [],
+      );
+      await expect(db.listBanAlertsForSubscriber(SUB)).resolves.toEqual([]);
+    });
+
+    it('hides target identity while unrevealed and discloses nickname when revealed', async () => {
+      await db.executeForTests(
+        "INSERT INTO searches (id, searched_at) VALUES ('s-orig', '2026-09-01T00:00:00.000Z')",
+      );
+      await db.executeForTests(
+        `INSERT INTO profiles (search_id, steam_id, nickname) VALUES ('s-orig', '${TARGET_A}', 'PlayerAlpha')`,
+      );
+      const { subscription } = await db.createBanSubscription(
+        SUB,
+        TARGET_A,
+        's-orig',
+        false,
+      );
+      await db.executeForTests(
+        "UPDATE ban_watch_subscriptions SET notified_at = '2026-09-10T00:00:00.000Z' WHERE id = ?",
+        [subscription.id],
+      );
+
+      const unrevealed = await db.listBanAlertsForSubscriber(SUB);
+      expect(unrevealed).toHaveLength(1);
+      expect(unrevealed[0]).toMatchObject({
+        id: subscription.id,
+        revealedAt: null,
+      });
+      expect(unrevealed[0]).not.toHaveProperty('targetSteamId');
+      expect(unrevealed[0]).not.toHaveProperty('targetNickname');
+
+      const firstReveal = await db.recordBanReveal(
+        subscription.id,
+        SUB,
+        TARGET_A,
+      );
+      const revealed = await db.listBanAlertsForSubscriber(SUB);
+      expect(revealed).toEqual([
+        {
+          id: subscription.id,
+          subscribedAt: subscription.subscribedAt,
+          notifiedAt: '2026-09-10T00:00:00.000Z',
+          revealedAt: firstReveal.revealedAt,
+          targetSteamId: TARGET_A,
+          targetNickname: 'PlayerAlpha',
+        },
+      ]);
+
+      // Repeat call preserves original revealed_at via COALESCE while appending click row.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 15);
+      });
+      await db.recordBanReveal(subscription.id, SUB, TARGET_A);
+      const afterRepeat = await db.getBanSubscriptionById(subscription.id);
+      expect(afterRepeat?.revealedAt).toBe(firstReveal.revealedAt);
+      const revealCount = await db.executeForTests(
+        'SELECT COUNT(*) AS n FROM ban_watch_reveals WHERE subscriber_steam_id = ? AND target_steam_id = ?',
+        [SUB, TARGET_A],
+      );
+      expect(Number(revealCount.rows[0].n)).toBe(2);
+    });
+
+    it('falls back to newest non-empty profile nickname when search_id is null or deleted, else null', async () => {
+      await db.executeForTests(
+        `INSERT INTO searches (id, searched_at) VALUES
+          ('s-old', '2026-08-01T00:00:00.000Z'),
+          ('s-new', '2026-09-01T00:00:00.000Z'),
+          ('s-ws', '2026-09-05T00:00:00.000Z')`,
+      );
+      await db.executeForTests(
+        `INSERT INTO profiles (search_id, steam_id, nickname) VALUES
+          ('s-old', '${TARGET_B}', 'OldNick'),
+          ('s-new', '${TARGET_B}', '  NewNick  '),
+          ('s-ws', '${TARGET_B}', '   ')`,
+      );
+      const subB = await db.createBanSubscription(SUB, TARGET_B, null, false);
+      const subC = await db.createBanSubscription(SUB, TARGET_C, 'deleted-search', false);
+      await db.executeForTests(
+        "UPDATE ban_watch_subscriptions SET notified_at = '2026-09-10T00:00:00.000Z', revealed_at = '2026-09-11T00:00:00.000Z' WHERE id IN (?, ?)",
+        [subB.subscription.id, subC.subscription.id],
+      );
+
+      const alerts = await db.listBanAlertsForSubscriber(SUB);
+      const byId = new Map(alerts.map((a) => [a.id, a]));
+      expect(byId.get(subB.subscription.id)).toMatchObject({
+        targetSteamId: TARGET_B,
+        targetNickname: 'NewNick',
+      });
+      expect(byId.get(subC.subscription.id)).toMatchObject({
+        targetSteamId: TARGET_C,
+        targetNickname: null,
+      });
     });
   });
 });

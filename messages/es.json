@@ -249,6 +249,8 @@
     "watchBanAlertReveal": "Ver perfil baneado",
     "watchBanAlertLoading": "Revelando…",
     "watchBanAlertError": "No se pudo revelar. Inténtalo de nuevo.",
+    "watchBanAlertRevealedBody": "Un perfil que analizaste ({name}) fue marcado como baneado.",
+    "watchBanAlertViewProfile": "Ver perfil",
     "watchHistoryButton": "Ver mi historial de búsquedas",
     "watchHistoryTitle": "Mi historial de búsquedas",
     "watchHistoryEmpty": "Sin búsquedas todavía. Las búsquedas que hagas con la sesión iniciada aparecerán aquí.",

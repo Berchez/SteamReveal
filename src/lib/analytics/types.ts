@@ -284,22 +284,51 @@ export interface BanWatchSubscription {
   /** Set once an alert fired for the current ban episode — or at subscribe
    * time when the target was already banned (pre-existing bans never alert). */
   notifiedAt: string | null;
+  /** True when target was already banned at subscribe time (excluded from inbox). */
+  preexistingBan: boolean;
+  /** First reveal-click timestamp (ISO-8601), null until subscriber clicks reveal. */
+  revealedAt: string | null;
 }
 
 /**
- * Inbox row for the ban-alert stream: deliberately generic (no target
- * steamId, nickname, or profile link) until the subscriber clicks through
- * the reveal route. `id` is the subscription id — the opaque handle the
- * reveal route accepts, so the list payload never names the profile.
+ * Unrevealed inbox ban alert: deliberately generic (no target steamId,
+ * nickname, or profile link) until the subscriber clicks through the reveal
+ * route. `id` is the subscription id — the opaque handle the reveal route
+ * accepts, so the list payload never names the profile.
  */
-export interface BanAlertNotification {
+export interface UnrevealedBanAlertNotification {
   /** Subscription id (ban_watch_subscriptions.id) — reveal handle. */
   id: number;
   /** When the subscription was created (ISO-8601). */
   subscribedAt: string;
   /** When the ban alert fired (ISO-8601, always non-null in this stream). */
   notifiedAt: string;
+  revealedAt: null;
 }
+
+/**
+ * Revealed inbox ban alert: once the subscriber clicked through the reveal
+ * route, the alert joins the normal chronological timeline with the player
+ * identity and a direct profile link (no repeat reveal POST needed).
+ */
+export interface RevealedBanAlertNotification {
+  /** Subscription id (ban_watch_subscriptions.id). */
+  id: number;
+  /** When the subscription was created (ISO-8601). */
+  subscribedAt: string;
+  /** When the ban alert fired (ISO-8601, always non-null in this stream). */
+  notifiedAt: string;
+  /** First reveal-click timestamp (ISO-8601). */
+  revealedAt: string;
+  /** Disclosed target SteamID64. */
+  targetSteamId: string;
+  /** Best-effort nickname from profiles (null when unavailable). */
+  targetNickname: string | null;
+}
+
+export type BanAlertNotification =
+  | UnrevealedBanAlertNotification
+  | RevealedBanAlertNotification;
 
 /**
  * One searched profile aggregated for the programmatic player sitemap

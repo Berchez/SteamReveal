@@ -113,7 +113,7 @@ describe('ban-watch DAL', () => {
     await expect(getBanTarget('bad')).rejects.toThrow(/17 digits/);
   });
 
-  it('createBanSubscription sets notified_at immediately for pre-existing bans', async () => {
+  it('createBanSubscription sets notified_at and preexisting_ban=1 for pre-existing bans', async () => {
     mockBanExecute
       .mockResolvedValueOnce({ rowsAffected: 1 })
       .mockResolvedValueOnce({
@@ -125,6 +125,8 @@ describe('ban-watch DAL', () => {
             search_id: 's-1',
             subscribed_at: '2026-01-01T00:00:00.000Z',
             notified_at: '2026-01-01T00:00:00.000Z',
+            preexisting_ban: 1,
+            revealed_at: null,
           },
         ],
       });
@@ -132,19 +134,23 @@ describe('ban-watch DAL', () => {
     const res = await createBanSubscription(SUB, TARGET, 's-1', true);
     expect(res.created).toBe(true);
     expect(res.subscription.notifiedAt).not.toBeNull();
+    expect(res.subscription.preexistingBan).toBe(true);
+    expect(res.subscription.revealedAt).toBeNull();
     const insert = mockBanExecute.mock.calls.find((call) =>
       String(call[0]?.sql ?? '').includes(
         'INSERT INTO ban_watch_subscriptions',
       ),
     );
+    expect(String(insert?.[0]?.sql ?? '')).toContain('preexisting_ban');
+    expect(insert?.[0]?.args?.[5]).toBe(1);
     expect(String(insert?.[0]?.sql ?? '')).toContain(
       'ON CONFLICT(subscriber_steam_id, target_steam_id) DO NOTHING',
     );
   });
 
-  it('createBanSubscription leaves notified_at null for clean targets; re-open is a no-op', async () => {
+  it('createBanSubscription leaves notified_at null and preexisting_ban=0 for clean targets; re-open is a no-op', async () => {
     const { createBanSubscription } = require('./db');
-    // Fresh subscribe: notified_at arg must be null.
+    // Fresh subscribe: notified_at arg must be null, preexisting_ban must be 0.
     mockBanExecute
       .mockResolvedValueOnce({ rowsAffected: 1 })
       .mockResolvedValueOnce({
@@ -156,18 +162,23 @@ describe('ban-watch DAL', () => {
             search_id: 's-2',
             subscribed_at: '2026-01-02T00:00:00.000Z',
             notified_at: null,
+            preexisting_ban: 0,
+            revealed_at: null,
           },
         ],
       });
     const fresh = await createBanSubscription(SUB, TARGET, 's-2', false);
     expect(fresh.created).toBe(true);
     expect(fresh.subscription.notifiedAt).toBeNull();
+    expect(fresh.subscription.preexistingBan).toBe(false);
+    expect(fresh.subscription.revealedAt).toBeNull();
     const insert = mockBanExecute.mock.calls.find((call) =>
       String(call[0]?.sql ?? '').includes(
         'INSERT INTO ban_watch_subscriptions',
       ),
     );
     expect(insert?.[0]?.args?.[4]).toBeNull();
+    expect(insert?.[0]?.args?.[5]).toBe(0);
 
     // Re-open: 0-row insert still returns the existing row untouched.
     mockBanExecute.mockClear();
@@ -182,6 +193,8 @@ describe('ban-watch DAL', () => {
             search_id: 's-2',
             subscribed_at: '2026-01-02T00:00:00.000Z',
             notified_at: null,
+            preexisting_ban: 0,
+            revealed_at: null,
           },
         ],
       });
@@ -284,7 +297,7 @@ describe('ban-watch DAL', () => {
     ).rejects.toThrow(/subscription id/);
   });
 
-  it('getBanSubscription* authorize the reveal click; inbox stream stays generic', async () => {
+  it('getBanSubscription* authorize the reveal click; inbox stream hides unrevealed and discloses revealed', async () => {
     const {
       getBanSubscription,
       getBanSubscriptionById,
@@ -299,12 +312,16 @@ describe('ban-watch DAL', () => {
           search_id: 's-9',
           subscribed_at: '2026-01-01T00:00:00.000Z',
           notified_at: '2026-02-01T00:00:00.000Z',
+          preexisting_ban: 0,
+          revealed_at: null,
         },
       ],
     });
     await expect(getBanSubscription(SUB, TARGET)).resolves.toMatchObject({
       id: 3,
       targetSteamId: TARGET,
+      preexistingBan: false,
+      revealedAt: null,
     });
     mockBanExecute.mockResolvedValueOnce({ rows: [] });
     await expect(getBanSubscription(SUB, TARGET)).resolves.toBeNull();
@@ -318,39 +335,103 @@ describe('ban-watch DAL', () => {
           search_id: 's-9',
           subscribed_at: '2026-01-01T00:00:00.000Z',
           notified_at: '2026-02-01T00:00:00.000Z',
+          preexisting_ban: 0,
+          revealed_at: '2026-02-02T00:00:00.000Z',
         },
       ],
     });
-    await expect(getBanSubscriptionById(3)).resolves.toMatchObject({ id: 3 });
+    await expect(getBanSubscriptionById(3)).resolves.toMatchObject({
+      id: 3,
+      preexistingBan: false,
+      revealedAt: '2026-02-02T00:00:00.000Z',
+    });
     await expect(getBanSubscriptionById(0)).rejects.toThrow(/subscription id/);
 
     mockBanExecute.mockResolvedValueOnce({
       rows: [
-        { id: 3, subscribed_at: '2026-01-01T00:00:00.000Z', notified_at: '2026-02-01T00:00:00.000Z' },
+        {
+          id: 3,
+          subscribed_at: '2026-01-01T00:00:00.000Z',
+          notified_at: '2026-02-01T00:00:00.000Z',
+          revealed_at: null,
+          target_steam_id: null,
+          target_nickname: null,
+        },
+        {
+          id: 4,
+          subscribed_at: '2026-01-02T00:00:00.000Z',
+          notified_at: '2026-02-03T00:00:00.000Z',
+          revealed_at: '2026-02-04T00:00:00.000Z',
+          target_steam_id: TARGET,
+          target_nickname: '  FalleN  ',
+        },
+        {
+          id: 5,
+          subscribed_at: '2026-01-03T00:00:00.000Z',
+          notified_at: '2026-02-05T00:00:00.000Z',
+          revealed_at: '2026-02-06T00:00:00.000Z',
+          target_steam_id: SUB_B,
+          target_nickname: '   ',
+        },
       ],
     });
     const alerts = await listBanAlertsForSubscriber(SUB);
+    expect(
+      executedSqls().some((sql) => sql.includes('preexisting_ban = 0')),
+    ).toBe(true);
     expect(alerts).toEqual([
       {
         id: 3,
         subscribedAt: '2026-01-01T00:00:00.000Z',
         notifiedAt: '2026-02-01T00:00:00.000Z',
+        revealedAt: null,
+      },
+      {
+        id: 4,
+        subscribedAt: '2026-01-02T00:00:00.000Z',
+        notifiedAt: '2026-02-03T00:00:00.000Z',
+        revealedAt: '2026-02-04T00:00:00.000Z',
+        targetSteamId: TARGET,
+        targetNickname: 'FalleN',
+      },
+      {
+        id: 5,
+        subscribedAt: '2026-01-03T00:00:00.000Z',
+        notifiedAt: '2026-02-05T00:00:00.000Z',
+        revealedAt: '2026-02-06T00:00:00.000Z',
+        targetSteamId: SUB_B,
+        targetNickname: null,
       },
     ]);
-    // Generic by design: no target steamId key travels in this stream.
+    // Generic by design while unrevealed: no identifying keys travel.
     expect(alerts[0]).not.toHaveProperty('targetSteamId');
+    expect(alerts[0]).not.toHaveProperty('targetNickname');
     expect(alerts[0]).not.toHaveProperty('subscriberSteamId');
   });
 
-  it('recordBanRevealClick appends the instrumentation row', async () => {
-    mockBanExecute.mockResolvedValueOnce({ rowsAffected: 1 });
-    const { recordBanRevealClick } = require('./db');
-    await recordBanRevealClick(SUB, TARGET);
-    expect(
-      executedSqls().some((sql) =>
-        sql.includes('INSERT INTO ban_watch_reveals'),
-      ),
-    ).toBe(true);
+  it('recordBanReveal atomically persists revealed_at and appends ban_watch_reveals', async () => {
+    mockBanBatch.mockResolvedValueOnce([{ rowsAffected: 1 }, { rowsAffected: 1 }]);
+    const { recordBanReveal } = require('./db');
+    const res = await recordBanReveal(7, SUB, TARGET);
+    expect(typeof res.revealedAt).toBe('string');
+    const batch = mockBanBatch.mock.calls[0][0];
+    expect(String(batch[0].sql)).toContain(
+      'UPDATE ban_watch_subscriptions',
+    );
+    expect(String(batch[0].sql)).toContain(
+      'SET revealed_at = COALESCE(revealed_at, ?)',
+    );
+    expect(batch[0].args[1]).toBe(7);
+    expect(batch[0].args[2]).toBe(SUB);
+    expect(String(batch[1].sql)).toContain('INSERT INTO ban_watch_reveals');
+    expect(batch[1].args[0]).toBe(SUB);
+    expect(batch[1].args[1]).toBe(TARGET);
+
+    await expect(recordBanReveal(0, SUB, TARGET)).rejects.toThrow(
+      /subscription id/,
+    );
+    await expect(recordBanReveal(7, 'bad', TARGET)).rejects.toThrow(/17 digits/);
+    await expect(recordBanReveal(7, SUB, 'bad')).rejects.toThrow(/17 digits/);
   });
 
   it('getBanSubscriberState: null without rows; watch locale wins over account', async () => {

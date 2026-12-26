@@ -29,29 +29,13 @@ import {
 } from '@/app/templates/Home/hooks/watch/watchReadState';
 import CountryFlag from '@/app/components/CountryFlag';
 import DropdownPanel from '@/app/components/DropdownPanel/DropdownPanel';
-
-interface InboxNotification {
-  /** Producing search id (searches.id — the React key, stable forever). */
-  searchId: string;
-  /** When the viewed search ran (searches.searched_at, UTC ISO). */
-  searchedAt: string;
-  /** Whether the searcher opened the cheater report for that search. */
-  cheaterChecked: boolean;
-  /** Searcher country (2-letter, uppercase) — null when unknown/legacy. */
-  requesterCountry: string | null;
-}
-
-/**
- * Ban-alert row (Ban Reveal Phase 1): deliberately generic — id plus
- * timestamps only, never the target steamId. The target is disclosed only
- * through the instrumented reveal click (POST /api/watch/ban-reveal).
- */
-interface InboxBanAlert {
-  /** Subscription id — the opaque reveal handle. */
-  id: number;
-  subscribedAt: string;
-  notifiedAt: string;
-}
+import {
+  buildInboxTimeline,
+  computeBanUnread,
+  parseInboxBanAlerts,
+  type InboxBanAlert,
+  type InboxNotification,
+} from './watchInboxTimeline';
 
 const BAN_SEEN_PREFIX = 'banAlertSeen_';
 
@@ -311,49 +295,21 @@ function WatchInbox({ steamId }: { steamId: string }) {
       // the previous profile's rows land in the new profile's inbox.
       if (fetchSeqRef.current !== seq) return;
       setNotifications(parsed);
-      // Ban-alert stream: validate strictly (id is the reveal handle AND
-      // the seen watermark — a malformed row is dropped, never rendered
-      // half-true). Malformed timestamps degrade to epoch-zero strings so
-      // the row still renders (the alert fact matters, the when is garnish).
-      const banRows: unknown[] = Array.isArray(body?.banAlerts)
-        ? body.banAlerts
-        : [];
-      const parsedBans: InboxBanAlert[] = [];
-      banRows.forEach((row) => {
-        if (typeof row !== 'object' || row === null) return;
-        const { id, subscribedAt, notifiedAt } = row as {
-          id?: unknown;
-          subscribedAt?: unknown;
-          notifiedAt?: unknown;
-        };
-        if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
-          return;
-        }
-        if (typeof notifiedAt !== 'string' || notifiedAt.length === 0) return;
-        parsedBans.push({
-          id,
-          subscribedAt:
-            typeof subscribedAt === 'string' ? subscribedAt : notifiedAt,
-          notifiedAt,
-        });
-      });
+      // Ban-alert stream: parse into the discriminated union (unrevealed
+      // stays generic; revealed requires a valid SteamID64).
+      const parsedBans = parseInboxBanAlerts(body?.banAlerts);
       setBanAlerts(parsedBans);
-      // Ban seen-tracking: max-id watermark in localStorage (ids are
-      // AUTOINCREMENT, strictly ordered). Opening the panel marks every
-      // visible alert as seen; the mount fetch only counts past it.
-      const seenMax = getBanSeenMax(steamId);
-      const maxVisible = parsedBans.reduce(
-        (max, alert) => Math.max(max, alert.id),
-        0,
+      // Ban seen-tracking: only unrevealed alerts count toward the bell
+      // badge (revealed alerts stay calm across browsers/incognito).
+      const { unread: nextBanUnread, nextSeenMax } = computeBanUnread(
+        parsedBans,
+        getBanSeenMax(steamId),
+        markVisibleAsSeen,
       );
-      if (markVisibleAsSeen) {
-        if (maxVisible > 0) setBanSeenMax(steamId, maxVisible);
-        setBanUnread(0);
-      } else {
-        setBanUnread(
-          parsedBans.filter((alert) => alert.id > seenMax).length,
-        );
+      if (nextSeenMax !== null) {
+        setBanSeenMax(steamId, nextSeenMax);
       }
+      setBanUnread(nextBanUnread);
       // Loop-guard token for this open: shape-checked (a malformed value
       // is never glued into a link). A null answer (occupied slot, mint
       // failure) must NOT evict a working token from a previous fetch:
@@ -672,13 +628,25 @@ function WatchInbox({ steamId }: { steamId: string }) {
         </div>
       );
     }
-    // Ban-alert section first (newest alert first): generic copy + reveal.
-    // The target link only renders AFTER the instrumented POST above —
-    // the list payload never names the profile.
-    const banSection =
-      banAlerts.length === 0 ? null : (
-        <ul className="mb-3 flex flex-col gap-3">
-          {banAlerts.map((alert) => {
+    const { unrevealed, timeline } = buildInboxTimeline(
+      notifications,
+      banAlerts,
+      NOTIFICATIONS_LIMIT,
+    );
+    // Unrevealed ban alerts stay prominent at the top (generic copy +
+    // instrumented reveal button). Revealed ban alerts merge into the
+    // unified chronological timeline below with neutral styling and a
+    // direct profile link.
+    const unrevealedSection =
+      unrevealed.length === 0 ? null : (
+        <ul
+          className={
+            timeline.length > 0
+              ? 'mb-3 flex flex-col gap-3'
+              : 'flex flex-col gap-3'
+          }
+        >
+          {unrevealed.map((alert) => {
             const busy = revealing[alert.id] === true;
             const failed = revealError[alert.id] === true;
             return (
@@ -715,23 +683,50 @@ function WatchInbox({ steamId }: { steamId: string }) {
           })}
         </ul>
       );
-    if (notifications.length === 0) {
+    if (unrevealed.length === 0 && timeline.length === 0) {
       return (
-        <>
-          {banSection}
-          {banAlerts.length === 0 && (
-            <p className="text-sm text-gray-400">
-              {translator('watchInboxEmpty')}
-            </p>
-          )}
-        </>
+        <p className="text-sm text-gray-400">
+          {translator('watchInboxEmpty')}
+        </p>
       );
+    }
+    if (timeline.length === 0) {
+      return unrevealedSection;
     }
     return (
       <>
-        {banSection}
+        {unrevealedSection}
         <ul className="flex flex-col gap-3">
-          {notifications.map((item) => {
+          {timeline.map((entry) => {
+            if (entry.kind === 'ban_revealed') {
+              const { alert } = entry;
+              const displayName = alert.targetNickname ?? alert.targetSteamId;
+              return (
+                <li
+                  key={`ban-${alert.id}`}
+                  className="rounded-xl border border-gray-700 p-3"
+                >
+                  <p className="text-sm text-gray-200">
+                    {translator('watchBanAlertRevealedBody', {
+                      name: displayName,
+                    })}{' '}
+                    <a
+                      href={`/${locale}/player/${alert.targetSteamId}`}
+                      className="font-bold text-blue-400 underline hover:text-blue-300"
+                    >
+                      {translator('watchBanAlertViewProfile')}
+                    </a>
+                  </p>
+                  <time
+                    dateTime={alert.notifiedAt}
+                    className="mt-1 block text-xs font-bold text-purple-300"
+                  >
+                    {formatSearchedAt(alert.notifiedAt)}
+                  </time>
+                </li>
+              );
+            }
+            const { item } = entry;
             // Country name, computed ONCE per row and shared by both the
             // in-sentence flag (tooltip/aria) and the visible origin text
             // below the timestamp. Visible origin exists because hover

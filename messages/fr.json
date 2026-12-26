@@ -249,6 +249,8 @@
     "watchBanAlertReveal": "Voir le profil banni",
     "watchBanAlertLoading": "Révélation…",
     "watchBanAlertError": "Révélation impossible. Réessayez.",
+    "watchBanAlertRevealedBody": "Un profil que vous avez analysé ({name}) a été signalé comme banni.",
+    "watchBanAlertViewProfile": "Voir le profil",
     "watchHistoryButton": "Voir mon historique de recherches",
     "watchHistoryTitle": "Mon historique de recherches",
     "watchHistoryEmpty": "Aucune recherche pour l'instant. Les recherches effectuées une fois connecté apparaîtront ici.",

@@ -977,4 +977,251 @@ describe('WatchInbox', () => {
       });
     }
   });
+
+  it('pins unrevealed ban alert above newer searches with red border', async () => {
+    const unrevealed = {
+      id: 10,
+      subscribedAt: '2026-09-01T00:00:00.000Z',
+      notifiedAt: '2026-09-10T00:00:00.000Z',
+      revealedAt: null,
+    };
+    const newerSearch = {
+      searchId: 's-new',
+      searchedAt: '2026-12-25T20:40:00.000Z',
+      cheaterChecked: false,
+      requesterCountry: null,
+    };
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        steamId: STEAM_A,
+        notifications: [newerSearch],
+        unreadCount: 1,
+        banAlerts: [unrevealed],
+      }),
+    } as Response);
+
+    render(<WatchInbox steamId={STEAM_A} />);
+    await settle();
+    await openInbox();
+
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveClass('border-red-500/40');
+    expect(items[0]).toHaveTextContent('watchBanAlertBody');
+    expect(items[1]).toHaveClass('border-gray-700');
+  });
+
+  it('merges revealed ban alerts chronologically with neutral styling and direct profile link (no POST)', async () => {
+    const TARGET = '76561198000000009';
+    const revealed = {
+      id: 11,
+      subscribedAt: '2026-12-01T00:00:00.000Z',
+      notifiedAt: '2026-12-20T15:12:00.000Z',
+      revealedAt: '2026-12-21T00:00:00.000Z',
+      targetSteamId: TARGET,
+      targetNickname: 'PlayerX',
+    };
+    const searches = [
+      {
+        searchId: 's-dec-25',
+        searchedAt: '2026-12-25T20:40:00.000Z',
+        cheaterChecked: false,
+        requesterCountry: null,
+      },
+      {
+        searchId: 's-dec-18',
+        searchedAt: '2026-12-18T18:05:00.000Z',
+        cheaterChecked: false,
+        requesterCountry: null,
+      },
+    ];
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        steamId: STEAM_A,
+        notifications: searches,
+        unreadCount: 0,
+        banAlerts: [revealed],
+      }),
+    } as Response);
+
+    render(<WatchInbox steamId={STEAM_A} />);
+    await settle();
+    await openInbox();
+
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0].querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-25T20:40:00.000Z',
+    );
+    expect(items[1].querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-20T15:12:00.000Z',
+    );
+    expect(items[1]).toHaveClass('border-gray-700');
+    expect(items[1]).not.toHaveClass('border-red-500/40');
+    expect(items[1]).toHaveTextContent(
+      'watchBanAlertRevealedBody:{"name":"PlayerX"}',
+    );
+    const link = screen.getByRole('link', { name: 'watchBanAlertViewProfile' });
+    expect(link).toHaveAttribute('href', `/en/player/${TARGET}`);
+    expect(
+      screen.queryByRole('button', { name: 'watchBanAlertReveal' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(link);
+    expect(
+      fetchMock.mock.calls.some((call) =>
+        String(call[0]).includes('/api/watch/ban-reveal'),
+      ),
+    ).toBe(false);
+    expect(items[2].querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-18T18:05:00.000Z',
+    );
+  });
+
+  it('falls back to targetSteamId when revealed nickname is null', async () => {
+    const TARGET = '76561198000000009';
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        steamId: STEAM_A,
+        notifications: [],
+        unreadCount: 0,
+        banAlerts: [
+          {
+            id: 12,
+            subscribedAt: '2026-12-01T00:00:00.000Z',
+            notifiedAt: '2026-12-20T15:12:00.000Z',
+            revealedAt: '2026-12-21T00:00:00.000Z',
+            targetSteamId: TARGET,
+            targetNickname: null,
+          },
+        ],
+      }),
+    } as Response);
+
+    render(<WatchInbox steamId={STEAM_A} />);
+    await settle();
+    await openInbox();
+
+    expect(screen.queryByText('watchInboxEmpty')).not.toBeInTheDocument();
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveClass('border-gray-700');
+    expect(items[0]).toHaveTextContent(
+      `watchBanAlertRevealedBody:{"name":"${TARGET}"}`,
+    );
+  });
+
+  it('ignores revealed alerts for the bell badge on fresh localStorage', async () => {
+    const TARGET = '76561198000000009';
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        steamId: STEAM_A,
+        notifications: [],
+        unreadCount: 0,
+        banAlerts: [
+          {
+            id: 99,
+            subscribedAt: '2026-09-01T00:00:00.000Z',
+            notifiedAt: '2026-09-10T00:00:00.000Z',
+            revealedAt: '2026-09-11T00:00:00.000Z',
+            targetSteamId: TARGET,
+            targetNickname: 'OldPlayer',
+          },
+        ],
+      }),
+    } as Response);
+
+    render(<WatchInbox steamId={STEAM_A} />);
+    await settle();
+
+    expect(
+      screen.getByRole('button', { name: 'watchInboxBellLabel:{"count":0}' }),
+    ).toBeInTheDocument();
+  });
+
+  it('caps merged timeline at 20 while keeping unrevealed alerts pinned above', async () => {
+    const TARGET = '76561198000000009';
+    const searches = Array.from({ length: 20 }, (_, i) => ({
+      searchId: `s-${i}`,
+      searchedAt: `2026-12-${String(25 - Math.floor(i / 2)).padStart(2, '0')}T${String(23 - (i % 2)).padStart(2, '0')}:00:00.000Z`,
+      cheaterChecked: false,
+      requesterCountry: null,
+    }));
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        steamId: STEAM_A,
+        notifications: searches,
+        unreadCount: 0,
+        banAlerts: [
+          {
+            id: 1,
+            subscribedAt: '2026-09-01T00:00:00.000Z',
+            notifiedAt: '2026-09-02T00:00:00.000Z',
+            revealedAt: null,
+          },
+          {
+            id: 2,
+            subscribedAt: '2026-09-01T00:00:00.000Z',
+            notifiedAt: '2026-09-26T19:11:04.735Z',
+            revealedAt: '2026-09-26T19:14:00.000Z',
+            targetSteamId: TARGET,
+            targetNickname: 'AgedOff',
+          },
+        ],
+      }),
+    } as Response);
+
+    render(<WatchInbox steamId={STEAM_A} />);
+    await settle();
+    await openInbox();
+
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(21);
+    expect(items[0]).toHaveClass('border-red-500/40');
+    expect(screen.queryByText(/AgedOff/)).not.toBeInTheDocument();
+  });
+
+  it('drops revealed rows with malformed targetSteamId and treats omitted revealedAt as unrevealed', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        steamId: STEAM_A,
+        notifications: [],
+        unreadCount: 0,
+        banAlerts: [
+          {
+            id: 20,
+            subscribedAt: '2026-09-01T00:00:00.000Z',
+            notifiedAt: '2026-09-10T00:00:00.000Z',
+            // omitted revealedAt -> rolling-deploy unrevealed
+          },
+          {
+            id: 21,
+            subscribedAt: '2026-09-01T00:00:00.000Z',
+            notifiedAt: '2026-09-11T00:00:00.000Z',
+            revealedAt: '2026-09-12T00:00:00.000Z',
+            targetSteamId: 'not-an-id',
+            targetNickname: 'BadRow',
+          },
+        ],
+      }),
+    } as Response);
+
+    render(<WatchInbox steamId={STEAM_A} />);
+    await settle();
+    await openInbox();
+
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('watchBanAlertBody');
+    expect(screen.queryByText(/BadRow/)).not.toBeInTheDocument();
+  });
 });

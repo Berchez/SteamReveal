@@ -6,7 +6,7 @@ import { POST } from './route';
 
 jest.mock('@/lib/analytics/db', () => ({
   getBanSubscriptionById: jest.fn(),
-  recordBanRevealClick: jest.fn(),
+  recordBanReveal: jest.fn(),
 }));
 
 jest.mock('@/lib/rateLimit', () => {
@@ -26,9 +26,9 @@ jest.mock('@/lib/watch/session', () => ({
   resolveWatchSession: jest.fn(),
 }));
 
-const { getBanSubscriptionById, recordBanRevealClick } = jest.requireMock(
+const { getBanSubscriptionById, recordBanReveal } = jest.requireMock(
   '@/lib/analytics/db',
-) as { getBanSubscriptionById: jest.Mock; recordBanRevealClick: jest.Mock };
+) as { getBanSubscriptionById: jest.Mock; recordBanReveal: jest.Mock };
 
 const { __testIsRateLimited } = jest.requireMock('@/lib/rateLimit') as {
   __testIsRateLimited: jest.Mock;
@@ -62,10 +62,12 @@ describe('POST /api/watch/ban-reveal', () => {
       status: 'authenticated',
       steamId: STEAM_ID,
     });
-    recordBanRevealClick.mockResolvedValue(undefined);
+    recordBanReveal.mockResolvedValue({
+      revealedAt: '2026-02-02T00:00:00.000Z',
+    });
   });
 
-  it('logs the click and returns the target to the owning subscriber', async () => {
+  it('logs the reveal atomically and returns the target + revealedAt to the owning subscriber', async () => {
     getBanSubscriptionById.mockResolvedValue({
       id: 7,
       subscriberSteamId: STEAM_ID,
@@ -73,17 +75,42 @@ describe('POST /api/watch/ban-reveal', () => {
       searchId: 's-1',
       subscribedAt: '2026-01-01T00:00:00.000Z',
       notifiedAt: '2026-02-01T00:00:00.000Z',
+      preexistingBan: false,
+      revealedAt: null,
     });
 
     const res = await POST(makeRequest({ subscriptionId: 7 }));
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body).toMatchObject({ subscriptionId: 7, targetSteamId: TARGET });
-    expect(recordBanRevealClick).toHaveBeenCalledWith(STEAM_ID, TARGET);
+    expect(body).toMatchObject({
+      subscriptionId: 7,
+      targetSteamId: TARGET,
+      revealedAt: '2026-02-02T00:00:00.000Z',
+    });
+    expect(recordBanReveal).toHaveBeenCalledWith(7, STEAM_ID, TARGET);
   });
 
-  it('still reveals when the click log fails (loud, never a 500)', async () => {
+  it('preserves the original revealedAt on repeat reveal calls', async () => {
+    getBanSubscriptionById.mockResolvedValue({
+      id: 7,
+      subscriberSteamId: STEAM_ID,
+      targetSteamId: TARGET,
+      searchId: 's-1',
+      subscribedAt: '2026-01-01T00:00:00.000Z',
+      notifiedAt: '2026-02-01T00:00:00.000Z',
+      preexistingBan: false,
+      revealedAt: '2026-02-01T12:00:00.000Z',
+    });
+
+    const res = await POST(makeRequest({ subscriptionId: 7 }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.revealedAt).toBe('2026-02-01T12:00:00.000Z');
+  });
+
+  it('still reveals when the reveal log fails (loud, never a 500)', async () => {
     getBanSubscriptionById.mockResolvedValue({
       id: 7,
       subscriberSteamId: STEAM_ID,
@@ -91,15 +118,19 @@ describe('POST /api/watch/ban-reveal', () => {
       searchId: null,
       subscribedAt: '2026-01-01T00:00:00.000Z',
       notifiedAt: '2026-02-01T00:00:00.000Z',
+      preexistingBan: false,
+      revealedAt: null,
     });
-    recordBanRevealClick.mockRejectedValueOnce(new Error('DB down'));
+    recordBanReveal.mockRejectedValueOnce(new Error('DB down'));
 
     const res = await POST(makeRequest({ subscriptionId: 7 }));
+    const body = await res.json();
     expect(res.status).toBe(200);
-    expect((await res.json()).targetSteamId).toBe(TARGET);
+    expect(body.targetSteamId).toBe(TARGET);
+    expect(body.revealedAt).toBeNull();
   });
 
-  it('answers 404 for foreign or missing subscriptions (no oracle)', async () => {
+  it('answers 404 for foreign, missing, unnotified, or preexisting-ban subscriptions (no oracle)', async () => {
     getBanSubscriptionById.mockResolvedValue({
       id: 7,
       subscriberSteamId: '76561198000000099',
@@ -107,13 +138,41 @@ describe('POST /api/watch/ban-reveal', () => {
       searchId: null,
       subscribedAt: '2026-01-01T00:00:00.000Z',
       notifiedAt: '2026-02-01T00:00:00.000Z',
+      preexistingBan: false,
+      revealedAt: null,
     });
     const foreign = await POST(makeRequest({ subscriptionId: 7 }));
     expect(foreign.status).toBe(404);
-    expect(recordBanRevealClick).not.toHaveBeenCalled();
+    expect(recordBanReveal).not.toHaveBeenCalled();
+
+    getBanSubscriptionById.mockResolvedValue({
+      id: 8,
+      subscriberSteamId: STEAM_ID,
+      targetSteamId: TARGET,
+      searchId: null,
+      subscribedAt: '2026-01-01T00:00:00.000Z',
+      notifiedAt: null,
+      preexistingBan: false,
+      revealedAt: null,
+    });
+    expect((await POST(makeRequest({ subscriptionId: 8 }))).status).toBe(404);
+    expect(recordBanReveal).not.toHaveBeenCalled();
+
+    getBanSubscriptionById.mockResolvedValue({
+      id: 9,
+      subscriberSteamId: STEAM_ID,
+      targetSteamId: TARGET,
+      searchId: null,
+      subscribedAt: '2026-01-01T00:00:00.000Z',
+      notifiedAt: '2026-01-01T00:00:00.000Z',
+      preexistingBan: true,
+      revealedAt: null,
+    });
+    expect((await POST(makeRequest({ subscriptionId: 9 }))).status).toBe(404);
+    expect(recordBanReveal).not.toHaveBeenCalled();
 
     getBanSubscriptionById.mockResolvedValue(null);
-    const missing = await POST(makeRequest({ subscriptionId: 8 }));
+    const missing = await POST(makeRequest({ subscriptionId: 10 }));
     expect(missing.status).toBe(404);
   });
 

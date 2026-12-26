@@ -249,6 +249,8 @@
     "watchBanAlertReveal": "Zobacz zbanowany profil",
     "watchBanAlertLoading": "Pokazywanie…",
     "watchBanAlertError": "Nie udało się pokazać. Spróbuj ponownie.",
+    "watchBanAlertRevealedBody": "Profil, który sprawdzałeś ({name}), został oznaczony jako zbanowany.",
+    "watchBanAlertViewProfile": "Zobacz profil",
     "watchHistoryButton": "Zobacz swoją historię wyszukiwań",
     "watchHistoryTitle": "Moja historia wyszukiwań",
     "watchHistoryEmpty": "Brak wyszukiwań. Wyszukiwania wykonane po zalogowaniu pojawią się tutaj.",

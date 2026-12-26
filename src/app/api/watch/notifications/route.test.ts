@@ -560,6 +560,7 @@ describe('GET /api/watch/notifications', () => {
         id: 7,
         subscribedAt: '2026-01-01T00:00:00.000Z',
         notifiedAt: '2026-02-01T00:00:00.000Z',
+        revealedAt: null,
       },
     ]);
 
@@ -573,10 +574,46 @@ describe('GET /api/watch/notifications', () => {
         id: 7,
         subscribedAt: '2026-01-01T00:00:00.000Z',
         notifiedAt: '2026-02-01T00:00:00.000Z',
+        revealedAt: null,
       },
     ]);
-    // Generic by design: the list payload never names the profile.
+    // Generic by design while unrevealed: the list payload never names the profile.
     expect(JSON.stringify(body.banAlerts)).not.toContain('targetSteamId');
+    expect(JSON.stringify(body.banAlerts)).not.toContain('targetNickname');
+  });
+
+  it('discloses targetSteamId and targetNickname only for revealed ban alerts', async () => {
+    listBanAlertsForSubscriber.mockResolvedValue([
+      {
+        id: 7,
+        subscribedAt: '2026-01-01T00:00:00.000Z',
+        notifiedAt: '2026-02-01T00:00:00.000Z',
+        revealedAt: null,
+      },
+      {
+        id: 8,
+        subscribedAt: '2026-01-01T00:00:00.000Z',
+        notifiedAt: '2026-02-01T00:00:00.000Z',
+        revealedAt: '2026-02-02T00:00:00.000Z',
+        targetSteamId: '76561198000000009',
+        targetNickname: 'PlayerX',
+      },
+    ]);
+
+    const res = await GET(makeRequest(BASE));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.banAlerts[0]).not.toHaveProperty('targetSteamId');
+    expect(body.banAlerts[0]).not.toHaveProperty('targetNickname');
+    expect(body.banAlerts[1]).toEqual({
+      id: 8,
+      subscribedAt: '2026-01-01T00:00:00.000Z',
+      notifiedAt: '2026-02-01T00:00:00.000Z',
+      revealedAt: '2026-02-02T00:00:00.000Z',
+      targetSteamId: '76561198000000009',
+      targetNickname: 'PlayerX',
+    });
   });
 
   it('still serves ban alerts without a watch row (subscriber side, not owner side)', async () => {
@@ -586,6 +623,7 @@ describe('GET /api/watch/notifications', () => {
         id: 9,
         subscribedAt: '2026-01-01T00:00:00.000Z',
         notifiedAt: '2026-03-01T00:00:00.000Z',
+        revealedAt: null,
       },
     ]);
 

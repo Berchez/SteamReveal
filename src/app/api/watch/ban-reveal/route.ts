@@ -7,7 +7,7 @@ import { sanitizeError } from '@/lib/sanitizeError';
 import { createRateLimiter, getRequestIp } from '@/lib/rateLimit';
 import {
   getBanSubscriptionById,
-  recordBanRevealClick,
+  recordBanReveal,
 } from '@/lib/analytics/db';
 import { resolveWatchSession } from '@/lib/watch/session';
 import checkSameOrigin from '@/lib/watch/csrf';
@@ -98,18 +98,27 @@ export async function POST(req: Request) {
 
   try {
     const subscription = await getBanSubscriptionById(subscriptionId);
-    // Auth = must be the subscribing user for that row. Foreign/missing
-    // rows share one 404 (no oracle for probing other subscribers' ids).
+    // Auth = must be the subscribing user for a genuinely notified row.
+    // Foreign, missing, un-notified, and suppressed pre-existing-ban rows
+    // all share one 404 (no oracle for probing other subscribers' ids).
     if (
       subscription === null ||
-      subscription.subscriberSteamId !== steamId
+      subscription.subscriberSteamId !== steamId ||
+      subscription.notifiedAt === null ||
+      subscription.preexistingBan
     ) {
       return errorResponse('Subscription not found.', 404, 'NOT_FOUND');
     }
 
-    // Server-side-only instrumentation: never trust a client timestamp.
+    // Server-side-only persistence + instrumentation: never trust a client timestamp.
+    let { revealedAt } = subscription;
     try {
-      await recordBanRevealClick(steamId, subscription.targetSteamId);
+      const recorded = await recordBanReveal(
+        subscription.id,
+        steamId,
+        subscription.targetSteamId,
+      );
+      revealedAt = subscription.revealedAt ?? recorded.revealedAt;
     } catch (error) {
       // A sick reveals table must not block the reveal itself (the click
       // already happened from the user's perspective) — loud log, still 200.
@@ -125,6 +134,7 @@ export async function POST(req: Request) {
         targetSteamId: subscription.targetSteamId,
         notifiedAt: subscription.notifiedAt,
         subscribedAt: subscription.subscribedAt,
+        revealedAt,
       },
       { status: 200, headers: NO_STORE_HEADERS },
     );

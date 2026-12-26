@@ -3243,6 +3243,8 @@ const toBanWatchSubscription = (
   searchId: typeof row.search_id === 'string' ? row.search_id : null,
   subscribedAt: String(row.subscribed_at),
   notifiedAt: typeof row.notified_at === 'string' ? row.notified_at : null,
+  preexistingBan: Number(row.preexisting_ban ?? 0) === 1,
+  revealedAt: typeof row.revealed_at === 'string' ? row.revealed_at : null,
 });
 
 /**
@@ -3350,8 +3352,8 @@ export const createBanSubscription = async (
   const inserted = await withSchemaHint(
     db.execute({
       sql: `INSERT INTO ban_watch_subscriptions
-            (subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at)
-            VALUES (?, ?, ?, ?, ?)
+            (subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at, preexisting_ban)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(subscriber_steam_id, target_steam_id) DO NOTHING`,
       args: [
         subscriberSteamId,
@@ -3359,6 +3361,7 @@ export const createBanSubscription = async (
         searchId,
         now,
         alreadyBanned ? now : null,
+        alreadyBanned ? 1 : 0,
       ],
     }),
   );
@@ -3366,7 +3369,7 @@ export const createBanSubscription = async (
 
   const row = await withSchemaHint(
     db.execute({
-      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at
+      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at, preexisting_ban, revealed_at
             FROM ban_watch_subscriptions
             WHERE subscriber_steam_id = ? AND target_steam_id = ?`,
       args: [subscriberSteamId, targetSteamId],
@@ -3453,7 +3456,7 @@ export const listUnnotifiedBanSubscriptions = async (
   const db = await getClient();
   const rows = await withSchemaHint(
     db.execute({
-      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at
+      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at, preexisting_ban, revealed_at
             FROM ban_watch_subscriptions
             WHERE target_steam_id = ? AND notified_at IS NULL
             ORDER BY id ASC`,
@@ -3549,7 +3552,7 @@ export const getBanSubscription = async (
   const db = await getClient();
   const row = await withSchemaHint(
     db.execute({
-      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at
+      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at, preexisting_ban, revealed_at
             FROM ban_watch_subscriptions
             WHERE subscriber_steam_id = ? AND target_steam_id = ?`,
       args: [subscriberSteamId, targetSteamId],
@@ -3575,7 +3578,7 @@ export const getBanSubscriptionById = async (
   const db = await getClient();
   const row = await withSchemaHint(
     db.execute({
-      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at
+      sql: `SELECT id, subscriber_steam_id, target_steam_id, search_id, subscribed_at, notified_at, preexisting_ban, revealed_at
             FROM ban_watch_subscriptions WHERE id = ?`,
       args: [subscriptionId],
     }),
@@ -3585,13 +3588,12 @@ export const getBanSubscriptionById = async (
 };
 
 /**
- * Ban-alert inbox stream: every NOTIFIED subscription for this subscriber
- * (notified_at IS NOT NULL), newest alert first. This is the web-visibility
- * guarantee — it reads subscriptions, NOT outbox delivery state, so a chat
- * send dropped for a non-friend subscriber still surfaces here (chat
- * delivery and inbox visibility are deliberately not the same guarantee).
- * The payload is generic by design: no target steamId until the reveal
- * click (see getBanSubscriptionById + recordBanRevealClick).
+ * Ban-alert inbox stream: every genuinely NOTIFIED subscription for this
+ * subscriber (notified_at IS NOT NULL AND preexisting_ban = 0), newest alert
+ * first. Unrevealed rows stay strictly generic (no targetSteamId or
+ * targetNickname keys) until the reveal click; revealed rows carry the
+ * targetSteamId and best-effort nickname from profiles (originating search
+ * first, newest non-empty nickname for that target as fallback).
  */
 export const listBanAlertsForSubscriber = async (
   subscriberSteamId: string,
@@ -3605,43 +3607,102 @@ export const listBanAlertsForSubscriber = async (
   const db = await getClient();
   const rows = await withSchemaHint(
     db.execute({
-      sql: `SELECT id, subscribed_at, notified_at
-            FROM ban_watch_subscriptions
-            WHERE subscriber_steam_id = ? AND notified_at IS NOT NULL
-            ORDER BY notified_at DESC, id DESC LIMIT ?`,
+      sql: `SELECT
+              b.id,
+              b.subscribed_at,
+              b.notified_at,
+              b.revealed_at,
+              CASE WHEN b.revealed_at IS NOT NULL THEN b.target_steam_id ELSE NULL END AS target_steam_id,
+              CASE
+                WHEN b.revealed_at IS NOT NULL THEN COALESCE(
+                  NULLIF(TRIM(p.nickname), ''),
+                  (
+                    SELECT NULLIF(TRIM(p2.nickname), '')
+                    FROM profiles p2
+                    JOIN searches s2 ON s2.id = p2.search_id
+                    WHERE p2.steam_id = b.target_steam_id
+                      AND p2.nickname IS NOT NULL
+                      AND TRIM(p2.nickname) <> ''
+                    ORDER BY s2.searched_at DESC
+                    LIMIT 1
+                  )
+                )
+                ELSE NULL
+              END AS target_nickname
+            FROM ban_watch_subscriptions b
+            LEFT JOIN profiles p
+              ON p.search_id = b.search_id AND b.revealed_at IS NOT NULL
+            WHERE b.subscriber_steam_id = ?
+              AND b.notified_at IS NOT NULL
+              AND b.preexisting_ban = 0
+            ORDER BY b.notified_at DESC, b.id DESC
+            LIMIT ?`,
       args: [subscriberSteamId, n],
     }),
   );
   return rows.rows.map((row) => {
     const record = row as Record<string, unknown>;
+    const id = Number(record.id);
+    const subscribedAt = String(record.subscribed_at);
+    const notifiedAt = String(record.notified_at);
+    const revealedAt =
+      typeof record.revealed_at === 'string' && record.revealed_at.length > 0
+        ? record.revealed_at
+        : null;
+    if (revealedAt === null) {
+      return { id, subscribedAt, notifiedAt, revealedAt: null };
+    }
+    const rawNickname =
+      typeof record.target_nickname === 'string'
+        ? record.target_nickname.trim()
+        : '';
     return {
-      id: Number(record.id),
-      subscribedAt: String(record.subscribed_at),
-      notifiedAt: String(record.notified_at),
+      id,
+      subscribedAt,
+      notifiedAt,
+      revealedAt,
+      targetSteamId: String(record.target_steam_id),
+      targetNickname: rawNickname.length > 0 ? rawNickname : null,
     };
   });
 };
 
 /**
- * Logs a reveal-click event (subscriber, target, timestamp — server-side
- * only). Append-only instrumentation for a future monetization decision,
- * not a gate: the reveal itself is authorized by getBanSubscription* above.
+ * Atomically marks the subscription as revealed (preserving the earliest
+ * timestamp via COALESCE) and appends the reveal-click instrumentation row
+ * to ban_watch_reveals.
  */
-export const recordBanRevealClick = async (
+export const recordBanReveal = async (
+  subscriptionId: number,
   subscriberSteamId: string,
   targetSteamId: string,
-): Promise<void> => {
+): Promise<{ revealedAt: string }> => {
+  if (!Number.isInteger(subscriptionId) || subscriptionId <= 0) {
+    throw new Error(
+      'Invalid subscription id for ban reveal: expected positive integer',
+    );
+  }
   assertSteamId64(subscriberSteamId);
   assertSteamId64(targetSteamId);
   const db = await getClient();
+  const now = new Date().toISOString();
   await withSchemaHint(
-    db.execute({
-      sql: `INSERT INTO ban_watch_reveals
-            (subscriber_steam_id, target_steam_id, clicked_at)
-            VALUES (?, ?, ?)`,
-      args: [subscriberSteamId, targetSteamId, new Date().toISOString()],
-    }),
+    db.batch([
+      {
+        sql: `UPDATE ban_watch_subscriptions
+              SET revealed_at = COALESCE(revealed_at, ?)
+              WHERE id = ? AND subscriber_steam_id = ?`,
+        args: [now, subscriptionId, subscriberSteamId],
+      },
+      {
+        sql: `INSERT INTO ban_watch_reveals
+              (subscriber_steam_id, target_steam_id, clicked_at)
+              VALUES (?, ?, ?)`,
+        args: [subscriberSteamId, targetSteamId, now],
+      },
+    ]),
   );
+  return { revealedAt: now };
 };
 
 /**

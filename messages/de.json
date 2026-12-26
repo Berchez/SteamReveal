@@ -249,6 +249,8 @@
     "watchBanAlertReveal": "Gesperrtes Profil ansehen",
     "watchBanAlertLoading": "Wird aufgedeckt…",
     "watchBanAlertError": "Konnte nicht aufgedeckt werden. Versuche es erneut.",
+    "watchBanAlertRevealedBody": "Ein von dir geprüftes Profil ({name}) wurde als gebannt markiert.",
+    "watchBanAlertViewProfile": "Profil ansehen",
     "watchHistoryButton": "Meinen Suchverlauf ansehen",
     "watchHistoryTitle": "Mein Suchverlauf",
     "watchHistoryEmpty": "Noch keine Suchen. Angemeldet durchgeführte Suchen erscheinen hier.",

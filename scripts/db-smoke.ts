@@ -89,6 +89,11 @@ const EXPECTED_COLUMNS: Array<{ table: string; column: string }> = [
   // it the consent lanes degrade to full-consent — same gate class as
   // the column above.
   { table: 'accounts', column: 'history_only' },
+  // ban_watch_subscriptions.preexisting_ban & revealed_at (022, Ban
+  // Reveal inbox state): without them every ban-watch read/write 500s
+  // with a schema hint.
+  { table: 'ban_watch_subscriptions', column: 'preexisting_ban' },
+  { table: 'ban_watch_subscriptions', column: 'revealed_at' },
 ];
 
 // Tables needing a PRAGMA probe, derived (deduped, order-stable) — table

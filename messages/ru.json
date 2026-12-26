@@ -249,6 +249,8 @@
     "watchBanAlertReveal": "Посмотреть забаненный профиль",
     "watchBanAlertLoading": "Открываем…",
     "watchBanAlertError": "Не удалось показать. Повторите попытку.",
+    "watchBanAlertRevealedBody": "Профиль, который вы проверяли ({name}), получил бан.",
+    "watchBanAlertViewProfile": "Открыть профиль",
     "watchHistoryButton": "Посмотреть мою историю поиска",
     "watchHistoryTitle": "Моя история поисков",
     "watchHistoryEmpty": "Пока пусто. Поиски, выполненные после входа, появятся здесь.",
