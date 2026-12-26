@@ -11,7 +11,9 @@ export type ApiErrorCode =
   | 'TIMEOUT'
   | 'INTERNAL_ERROR'
   | 'UNAUTHENTICATED'
-  | 'FORBIDDEN';
+  | 'FORBIDDEN'
+  | 'VALVE_STATUS_NO_IDS'
+  | 'FACEIT_MATCH_NOT_FOUND';
 
 export function errorResponse(
   message: string,

@@ -284,11 +284,11 @@
   },
   "Lobby": {
     "metaTitle": "Scanner de Lobby CS2 — SteamReveal",
-    "metaDescription": "Collez la sortie \"status\" de CS2 ou jusqu'à 10 liens/IDs Steam pour comparer les bannissements, l'âge du compte et les verdicts vérifiés.",
+    "metaDescription": "Collez un lien de salle FACEIT, copiez Joueurs récents Steam (Ctrl+A, Ctrl+C) ou jusqu'à 10 liens/IDs Steam pour comparer bans, âge et verdicts.",
     "navLink": "Scanner de Lobby",
     "title": "Scanner de Lobby CS2",
-    "subtitle": "Collez la sortie de la commande \"status\" CS2 ou jusqu'à 10 liens/IDs Steam pour comparer tout le lobby en une fois.",
-    "placeholder": "Exemple:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "subtitle": "Collez un lien de salle FACEIT, copiez la page Joueurs récents Steam (Ctrl+A, Ctrl+C → Ctrl+V) ou collez jusqu'à 10 liens/IDs Steam (ou \"status\" de serveur communautaire).",
+    "placeholder": "Exemples:\nhttps://www.faceit.com/fr/cs2/room/1-2345abcd-...\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl\n(ou Ctrl+A, Ctrl+C sur Joueurs récents Steam puis Ctrl+V ici)",
     "scanButton": "Analyser le lobby",
     "scanning": "Analyse…",
     "clearButton": "Effacer",
@@ -316,6 +316,12 @@
     "banSummary": "{count} ban(s) · il y a {days}j",
     "verdictNone": "Non analysé",
     "investigate": "Analyser",
-    "summaryHeader": "🎮 SteamReveal Scanner de Lobby ({count} joueurs)"
+    "summaryHeader": "🎮 SteamReveal Scanner de Lobby ({count} joueurs)",
+    "recentPlayersCta": "Ouvrir Joueurs récents Steam",
+    "recentPlayersHint": "En Premier/Compétitif Valve ? Ouvrez Joueurs récents, faites Ctrl+A → Ctrl+C, puis Ctrl+V ci-dessous.",
+    "valveStatusError": "Valve a retiré les SteamIDs de la commande \"status\" sur les serveurs officiels CS2 (seuls les serveurs communautaires les affichent). Ouvrez Joueurs récents Steam, faites Ctrl+A → Ctrl+C et collez ici — ou collez un lien FACEIT.",
+    "faceitNotFoundError": "Impossible de charger les joueurs de cette salle FACEIT. Vérifiez le lien et réessayez.",
+    "pastedFromHtmlNote": "{count} lien(s) de joueurs extraits de la page collée — cliquez sur Analyser le lobby.",
+    "faceitLevelBadge": "FACEIT Niv {level}"
   }
 }

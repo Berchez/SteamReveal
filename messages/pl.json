@@ -284,11 +284,11 @@
   },
   "Lobby": {
     "metaTitle": "Skaner Lobby CS2 — SteamReveal",
-    "metaDescription": "Wklej wynik komendy status z CS2 lub do 10 linków/ID Steam, aby porównać bany, wiek kont i zweryfikowane werdykty.",
+    "metaDescription": "Wklej link do pokoju FACEIT, skopiuj Ostatnich graczy Steam (Ctrl+A, Ctrl+C) lub do 10 linków/ID Steam, aby porównać całe lobby.",
     "navLink": "Skaner Lobby",
     "title": "Skaner Lobby CS2",
-    "subtitle": "Wklej wynik komendy \"status\" z konsoli CS2 lub do 10 linków/ID Steam, aby porównać całe lobby naraz.",
-    "placeholder": "Przykład:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "subtitle": "Wklej link do pokoju FACEIT, skopiuj stronę Ostatni gracze Steam (Ctrl+A, Ctrl+C → Ctrl+V) lub wklej do 10 linków/ID Steam (albo „status” serwera społeczności).",
+    "placeholder": "Przykłady:\nhttps://www.faceit.com/pl/cs2/room/1-2345abcd-...\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl\n(lub Ctrl+A, Ctrl+C w Ostatnich graczach Steam i Ctrl+V tutaj)",
     "scanButton": "Skanuj lobby",
     "scanning": "Skanowanie…",
     "clearButton": "Wyczyść",
@@ -316,6 +316,12 @@
     "banSummary": "{count} ban(ów) · {days}d temu",
     "verdictNone": "Nieanalizowany",
     "investigate": "Sprawdź",
-    "summaryHeader": "🎮 SteamReveal Skaner Lobby ({count} graczy)"
+    "summaryHeader": "🎮 SteamReveal Skaner Lobby ({count} graczy)",
+    "recentPlayersCta": "Otwórz Ostatnich graczy Steam",
+    "recentPlayersHint": "Grasz Valve Premier/Turniejowy? Otwórz Ostatnich graczy, naciśnij Ctrl+A → Ctrl+C i wklej poniżej.",
+    "valveStatusError": "Valve usunęło SteamID z komendy „status” na oficjalnych serwerach CS2 (działają tylko serwery społeczności). Otwórz Ostatnich graczy Steam, naciśnij Ctrl+A → Ctrl+C i wklej tutaj — albo wklej link pokoju FACEIT.",
+    "faceitNotFoundError": "Nie udało się wczytać graczy z tego pokoju FACEIT. Sprawdź link i spróbuj ponownie.",
+    "pastedFromHtmlNote": "Wykryto {count} link(ów) graczy ze wklejonej strony — kliknij Skanuj lobby.",
+    "faceitLevelBadge": "FACEIT Poz. {level}"
   }
 }

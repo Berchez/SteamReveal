@@ -178,4 +178,104 @@ describe('POST /api/lobby', () => {
     expect(calls.filter((u) => u.includes('GetPlayerSummaries'))).toHaveLength(1);
     expect(calls.filter((u) => u.includes('GetPlayerBans'))).toHaveLength(1);
   });
+
+  it('returns 400 VALVE_STATUS_NO_IDS when Official Valve CS2 status dump is pasted', async () => {
+    const res = await POST(
+      makeReq({
+        input:
+          "[Client] ---------players--------\n[Client] 65280 03:14 8 0 active 786432 'Berchez'\n[Client] Official Valve Server",
+      }),
+    );
+    const body = await res.json();
+    expect(res.status).toBe(400);
+    expect(body.error?.code).toBe('VALVE_STATUS_NO_IDS');
+  });
+
+  it('resolves all players from a FACEIT match room URL with team names and FACEIT levels', async () => {
+    const origFaceit = process.env.FACEIT_API_KEY;
+    process.env.FACEIT_API_KEY = 'fake-faceit-key';
+    try {
+      global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+        const s = String(url);
+        if (s.includes('open.faceit.com/data/v4/matches/1-test-match')) {
+          return {
+            ok: true,
+            json: async () => ({
+              teams: {
+                faction1: {
+                  name: 'team_Alpha',
+                  roster: [
+                    { game_player_id: ID_CLEAN, game_skill_level: 10 },
+                  ],
+                },
+                faction2: {
+                  name: 'team_Bravo',
+                  roster: [
+                    { game_player_id: ID_BANNED, game_skill_level: 7 },
+                  ],
+                },
+              },
+            }),
+          } as Response;
+        }
+        if (s.includes('GetPlayerSummaries')) {
+          return {
+            ok: true,
+            json: async () => ({
+              response: {
+                players: [
+                  {
+                    steamid: ID_CLEAN,
+                    personaname: 'CleanGuy',
+                    avatarmedium: 'https://avatars.steamstatic.com/1.jpg',
+                    communityvisibilitystate: 3,
+                  },
+                  {
+                    steamid: ID_BANNED,
+                    personaname: 'CheaterGuy',
+                    avatarmedium: 'https://avatars.steamstatic.com/2.jpg',
+                    communityvisibilitystate: 3,
+                  },
+                ],
+              },
+            }),
+          } as Response;
+        }
+        if (s.includes('GetPlayerBans')) {
+          return {
+            ok: true,
+            json: async () => ({
+              players: [
+                { SteamId: ID_CLEAN, VACBanned: false, NumberOfVACBans: 0, NumberOfGameBans: 0, DaysSinceLastBan: 0 },
+                { SteamId: ID_BANNED, VACBanned: true, NumberOfVACBans: 1, NumberOfGameBans: 0, DaysSinceLastBan: 12 },
+              ],
+            }),
+          } as Response;
+        }
+        throw new Error(`Unexpected URL: ${s}`);
+      }) as typeof fetch;
+
+      const res = await POST(
+        makeReq({
+          input: 'https://www.faceit.com/pt/cs2/room/1-test-match',
+        }),
+      );
+      const body = await res.json();
+      expect(res.status).toBe(200);
+      expect(body.players).toHaveLength(2);
+      expect(body.players[0]).toMatchObject({
+        steamId: ID_BANNED,
+        faceitLevel: 7,
+        teamName: 'team_Bravo',
+      });
+      expect(body.players[1]).toMatchObject({
+        steamId: ID_CLEAN,
+        faceitLevel: 10,
+        teamName: 'team_Alpha',
+      });
+    } finally {
+      if (origFaceit === undefined) delete process.env.FACEIT_API_KEY;
+      else process.env.FACEIT_API_KEY = origFaceit;
+    }
+  });
 });

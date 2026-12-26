@@ -284,11 +284,11 @@
   },
   "Lobby": {
     "metaTitle": "CS2 Lobby Scanner — SteamReveal",
-    "metaDescription": "Paste CS2 console status output or up to 10 Steam links/IDs to compare bans, account age, and verified cheater verdicts side by side.",
+    "metaDescription": "Paste a FACEIT match room URL, copy Steam Recent Players (Ctrl+A, Ctrl+C), or paste up to 10 Steam links/IDs to compare bans, account age, and verified verdicts side by side.",
     "navLink": "Lobby Scanner",
     "title": "CS2 Lobby Scanner",
-    "subtitle": "Paste the output of the CS2 console \"status\" command or up to 10 Steam profile links/IDs to compare the entire lobby at once.",
-    "placeholder": "Example:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "subtitle": "Paste a FACEIT room link, copy your Steam Recent Players page (Ctrl+A, Ctrl+C → Ctrl+V), or paste up to 10 Steam links/IDs (or community server \"status\").",
+    "placeholder": "Examples:\nhttps://www.faceit.com/en/cs2/room/1-2345abcd-...\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl\n(or Ctrl+A, Ctrl+C on Steam Recent Players and Ctrl+V here)",
     "scanButton": "Scan lobby",
     "scanning": "Scanning…",
     "clearButton": "Clear",
@@ -316,6 +316,12 @@
     "banSummary": "{count} ban(s) · {days}d ago",
     "verdictNone": "Not analyzed",
     "investigate": "Investigate",
-    "summaryHeader": "🎮 SteamReveal Lobby Scan ({count} players)"
+    "summaryHeader": "🎮 SteamReveal Lobby Scan ({count} players)",
+    "recentPlayersCta": "Open Steam Recent Players",
+    "recentPlayersHint": "Playing Valve Premier/Competitive? Open Recent Players, press Ctrl+A → Ctrl+C, then Ctrl+V below.",
+    "valveStatusError": "Valve removed player SteamIDs from the CS2 \"status\" command on official servers (only community servers still show them). Instead, open Steam Recent Players, press Ctrl+A → Ctrl+C, and paste here — or paste a FACEIT room link.",
+    "faceitNotFoundError": "Could not load players from that FACEIT room URL. Check the link and try again.",
+    "pastedFromHtmlNote": "{count} player link(s) extracted from the pasted page — click Scan lobby.",
+    "faceitLevelBadge": "FACEIT Lvl {level}"
   }
 }

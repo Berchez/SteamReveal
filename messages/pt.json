@@ -284,11 +284,11 @@
   },
   "Lobby": {
     "metaTitle": "Scanner de Lobby CS2 — SteamReveal",
-    "metaDescription": "Cole o status do console do CS2 ou até 10 links/IDs da Steam para comparar bans, idade das contas e vereditos verificados lado a lado.",
+    "metaDescription": "Cole um link de sala FACEIT, copie Jogadores Recentes da Steam (Ctrl+A, Ctrl+C) ou cole até 10 links/IDs da Steam para comparar bans, idade e vereditos lado a lado.",
     "navLink": "Scanner de Lobby",
     "title": "Scanner de Lobby CS2",
-    "subtitle": "Cole a saída do comando \"status\" do console do CS2 ou até 10 links/IDs da Steam para comparar o lobby inteiro de uma vez.",
-    "placeholder": "Exemplo:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "subtitle": "Cole o link de uma sala FACEIT, copie a página Jogadores Recentes da Steam (Ctrl+A, Ctrl+C → Ctrl+V) ou cole até 10 links/IDs da Steam (ou \"status\" de servidor comunitário).",
+    "placeholder": "Exemplos:\nhttps://www.faceit.com/pt/cs2/room/1-2345abcd-...\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl\n(ou dê Ctrl+A, Ctrl+C em Jogadores Recentes da Steam e Ctrl+V aqui)",
     "scanButton": "Analisar lobby",
     "scanning": "Analisando…",
     "clearButton": "Limpar",
@@ -316,6 +316,12 @@
     "banSummary": "{count} ban(s) · há {days}d",
     "verdictNone": "Não analisado",
     "investigate": "Investigar",
-    "summaryHeader": "🎮 SteamReveal Scanner de Lobby ({count} jogadores)"
+    "summaryHeader": "🎮 SteamReveal Scanner de Lobby ({count} jogadores)",
+    "recentPlayersCta": "Abrir Jogadores Recentes da Steam",
+    "recentPlayersHint": "Jogando Premier/Competitivo da Valve? Abra Jogadores Recentes, dê Ctrl+A → Ctrl+C e cole (Ctrl+V) abaixo.",
+    "valveStatusError": "A Valve removeu os SteamIDs do comando \"status\" nos servidores oficiais do CS2 (apenas servidores comunitários ainda exibem). Para partidas oficiais, abra Jogadores Recentes da Steam, dê Ctrl+A → Ctrl+C e cole aqui — ou cole o link da sala FACEIT.",
+    "faceitNotFoundError": "Não foi possível carregar os jogadores dessa sala FACEIT. Verifique o link e tente novamente.",
+    "pastedFromHtmlNote": "{count} link(s) de jogadores extraídos da página colada — clique em Analisar lobby.",
+    "faceitLevelBadge": "FACEIT Nvl {level}"
   }
 }

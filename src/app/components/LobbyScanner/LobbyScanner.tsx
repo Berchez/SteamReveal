@@ -12,6 +12,13 @@ import {
 } from '@/lib/cheaterShareMeta';
 import { countryDisplayName } from '@/lib/countryFlag';
 import type { VerifiedCheaterVerdict } from '@/lib/analytics/types';
+import {
+  extractFaceitMatchId,
+  extractSteamUrlsFromHtml,
+  isOfficialValveStatusWithoutIds,
+} from '@/lib/lobby/parseLobbyInput';
+
+const STEAM_COPLAY_URL = 'https://steamcommunity.com/my/friends/coplay';
 
 interface LobbyPlayerRow {
   steamId: string;
@@ -27,12 +34,21 @@ interface LobbyPlayerRow {
   daysSinceLastBan: number;
   economyBan: string | null;
   verdict: VerifiedCheaterVerdict | null;
+  faceitLevel?: number | null;
+  teamName?: string | null;
 }
 
 interface LobbyResponse {
   players: LobbyPlayerRow[];
   unresolved: string[];
   truncatedCount: number;
+}
+
+interface LobbyErrorPayload {
+  error?: {
+    code?: string;
+    message?: string;
+  };
 }
 
 export default function LobbyScanner() {
@@ -42,6 +58,7 @@ export default function LobbyScanner() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pastedCount, setPastedCount] = useState<number | null>(null);
   const [result, setResult] = useState<LobbyResponse | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | undefined>(undefined);
@@ -53,10 +70,27 @@ export default function LobbyScanner() {
     [],
   );
 
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const html = event.clipboardData?.getData('text/html') ?? '';
+    const extracted = extractSteamUrlsFromHtml(html);
+    if (extracted.length > 0) {
+      event.preventDefault();
+      setInput(extracted.join('\n'));
+      setError(null);
+      setPastedCount(extracted.length);
+      return;
+    }
+    setPastedCount(null);
+  };
+
   const handleScan = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!input.trim()) {
       setError(t('emptyError'));
+      return;
+    }
+    if (!extractFaceitMatchId(input) && isOfficialValveStatusWithoutIds(input)) {
+      setError(t('valveStatusError'));
       return;
     }
     setLoading(true);
@@ -68,7 +102,17 @@ export default function LobbyScanner() {
         body: JSON.stringify({ input }),
       });
       if (!res.ok) {
-        setError(res.status === 400 ? t('emptyError') : t('genericError'));
+        const errBody = (await res
+          .json()
+          .catch(() => null)) as LobbyErrorPayload | null;
+        const errCode = errBody?.error?.code;
+        if (errCode === 'VALVE_STATUS_NO_IDS') {
+          setError(t('valveStatusError'));
+        } else if (errCode === 'FACEIT_MATCH_NOT_FOUND') {
+          setError(t('faceitNotFoundError'));
+        } else {
+          setError(res.status === 400 ? t('emptyError') : t('genericError'));
+        }
         return;
       }
       const data = (await res.json()) as LobbyResponse;
@@ -84,6 +128,7 @@ export default function LobbyScanner() {
     setInput('');
     setResult(null);
     setError(null);
+    setPastedCount(null);
   };
 
   const handleCopySummary = async () => {
@@ -96,10 +141,14 @@ export default function LobbyScanner() {
         totalBans > 0
           ? `🚨 ${t('banSummary', { count: totalBans, days: p.daysSinceLastBan })}`
           : `✅ ${t('banClean')}`;
+      const faceitLabel =
+        typeof p.faceitLevel === 'number'
+          ? ` | ${t('faceitLevelBadge', { level: p.faceitLevel })}`
+          : '';
       const verdictLabel = p.verdict
         ? ` | ${tCheater(OUTCOME_TITLE_KEYS[p.verdict.outcome])}`
         : '';
-      return `• ${p.nickname} (${p.steamId}) — ${banLabel}${verdictLabel}`;
+      return `• ${p.nickname} (${p.steamId}) — ${banLabel}${faceitLabel}${verdictLabel}`;
     });
     const text = `${t('summaryHeader', { count: result.players.length })}\n${lines.join('\n')}\n\n${origin}/${locale}/lobby`;
     const ok = await copyTextToClipboard(text);
@@ -143,14 +192,34 @@ export default function LobbyScanner() {
         onSubmit={handleScan}
         className="rounded-2xl border border-purple-500/30 bg-[#1a152c]/80 p-5 shadow-xl backdrop-blur-sm"
       >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-400/20 bg-purple-950/30 px-3.5 py-2.5 text-xs text-purple-100 sm:text-sm">
+          <span className="text-gray-200">{t('recentPlayersHint')}</span>
+          <a
+            href={STEAM_COPLAY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center rounded-lg border border-purple-400/50 bg-purple-700/40 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-purple-600/60"
+          >
+            {t('recentPlayersCta')}
+          </a>
+        </div>
         <textarea
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setPastedCount(null);
+          }}
+          onPaste={handlePaste}
           placeholder={t('placeholder')}
           rows={6}
           aria-label={t('title')}
           className="w-full rounded-xl border border-purple-400/30 bg-[#110e1f] p-4 font-mono text-xs text-gray-100 placeholder-gray-500 focus:border-purple-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 sm:text-sm"
         />
+        {pastedCount !== null && (
+          <p role="status" className="mt-2 text-xs text-emerald-300 sm:text-sm">
+            {t('pastedFromHtmlNote', { count: pastedCount })}
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
             type="submit"
@@ -268,7 +337,7 @@ export default function LobbyScanner() {
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2 font-semibold text-white">
+                            <div className="flex flex-wrap items-center gap-2 font-semibold text-white">
                               <span className="truncate">{p.nickname}</span>
                               {p.countryCode && countryName && (
                                 <CountryFlag
@@ -276,15 +345,29 @@ export default function LobbyScanner() {
                                   label={countryName}
                                 />
                               )}
+                              {typeof p.faceitLevel === 'number' && (
+                                <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-orange-300">
+                                  {t('faceitLevelBadge', {
+                                    level: p.faceitLevel,
+                                  })}
+                                </span>
+                              )}
                               {!p.isPublic && (
                                 <span className="rounded bg-gray-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-300">
                                   {t('privateProfile')}
                                 </span>
                               )}
                             </div>
-                            <p className="font-mono text-xs text-gray-400">
-                              {p.steamId}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-mono text-xs text-gray-400">
+                                {p.steamId}
+                              </p>
+                              {p.teamName && (
+                                <span className="rounded bg-purple-900/50 px-1.5 py-0.5 text-[10px] font-medium text-purple-200">
+                                  {p.teamName}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </td>

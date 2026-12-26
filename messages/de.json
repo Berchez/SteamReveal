@@ -284,11 +284,11 @@
   },
   "Lobby": {
     "metaTitle": "CS2 Lobby-Scanner — SteamReveal",
-    "metaDescription": "Füge die CS2-Konsolenausgabe \"status\" oder bis zu 10 Steam-Links/IDs ein, um Bans, Kontoalter und verifizierte Urteile zu vergleichen.",
+    "metaDescription": "Füge eine FACEIT-Raum-URL ein, kopiere Steam Zuletzt gespielt (Strg+A, Strg+C) oder bis zu 10 Steam-Links/IDs zum direkten Vergleich.",
     "navLink": "Lobby-Scanner",
     "title": "CS2 Lobby-Scanner",
-    "subtitle": "Füge die Ausgabe des CS2-Befehls \"status\" oder bis zu 10 Steam-Links/IDs ein, um die gesamte Lobby auf einmal zu prüfen.",
-    "placeholder": "Beispiel:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "subtitle": "Füge einen FACEIT-Raumlink ein, kopiere deine Steam-Seite „Zuletzt gespielt“ (Strg+A, Strg+C → Strg+V) oder bis zu 10 Steam-Links/IDs (oder Community-Server „status“).",
+    "placeholder": "Beispiele:\nhttps://www.faceit.com/de/cs2/room/1-2345abcd-...\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl\n(oder Strg+A, Strg+C auf Steam „Zuletzt gespielt“ und hier einfügen)",
     "scanButton": "Lobby scannen",
     "scanning": "Scanne…",
     "clearButton": "Leeren",
@@ -316,6 +316,12 @@
     "banSummary": "{count} Ban(s) · vor {days}T",
     "verdictNone": "Nicht geprüft",
     "investigate": "Prüfen",
-    "summaryHeader": "🎮 SteamReveal Lobby-Scan ({count} Spieler)"
+    "summaryHeader": "🎮 SteamReveal Lobby-Scan ({count} Spieler)",
+    "recentPlayersCta": "Steam „Zuletzt gespielt“ öffnen",
+    "recentPlayersHint": "Offizielles Valve Premier/Wettkampf? Öffne „Zuletzt gespielt“, drücke Strg+A → Strg+C und füge es unten ein.",
+    "valveStatusError": "Valve hat SteamIDs aus dem CS2-Befehl „status“ auf offiziellen Servern entfernt (nur Community-Server zeigen sie). Öffne stattdessen Steam „Zuletzt gespielt“, drücke Strg+A → Strg+C und füge es hier ein — oder füge einen FACEIT-Raumlink ein.",
+    "faceitNotFoundError": "Spieler dieses FACEIT-Raums konnten nicht geladen werden. Prüfe den Link und versuche es erneut.",
+    "pastedFromHtmlNote": "{count} Spieler-Link(s) aus der eingefügten Seite erkannt — klicke auf Lobby scannen.",
+    "faceitLevelBadge": "FACEIT Lvl {level}"
   }
 }

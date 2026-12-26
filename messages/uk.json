@@ -284,11 +284,11 @@
   },
   "Lobby": {
     "metaTitle": "Сканер лобі CS2 — SteamReveal",
-    "metaDescription": "Вставте вивід команди status з CS2 або до 10 посилань/ID Steam для порівняння банів, віку акаунтів та перевірених вердиктів.",
+    "metaDescription": "Вставте посилання на матч FACEIT, скопіюйте «Нещодавні гравці» Steam (Ctrl+A, Ctrl+C) або до 10 посилань/ID Steam для порівняння лобі.",
     "navLink": "Сканер лобі",
     "title": "Сканер лобі CS2",
-    "subtitle": "Вставте вивід команди \"status\" з консолі CS2 або до 10 посилань/ID Steam для миттєвої перевірки всього лобі.",
-    "placeholder": "Приклад:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "subtitle": "Вставте посилання на кімнату FACEIT, скопіюйте сторінку «Нещодавні гравці» Steam (Ctrl+A, Ctrl+C → Ctrl+V) або до 10 посилань/ID Steam (чи «status» сервера спільноти).",
+    "placeholder": "Приклади:\nhttps://www.faceit.com/en/cs2/room/1-2345abcd-...\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl\n(або Ctrl+A, Ctrl+C на сторінці «Нещодавні гравці» Steam і Ctrl+V сюди)",
     "scanButton": "Перевірити лобі",
     "scanning": "Перевірка…",
     "clearButton": "Очистити",
@@ -316,6 +316,12 @@
     "banSummary": "{count} бан(ів) · {days} дн. тому",
     "verdictNone": "Не аналізувався",
     "investigate": "Відкрити",
-    "summaryHeader": "🎮 SteamReveal Сканер лобі ({count} гравців)"
+    "summaryHeader": "🎮 SteamReveal Сканер лобі ({count} гравців)",
+    "recentPlayersCta": "Відкрити «Нещодавні гравці» Steam",
+    "recentPlayersHint": "Граєте Premier/MM на сервері Valve? Відкрийте «Нещодавні гравці», натисніть Ctrl+A → Ctrl+C і вставте нижче.",
+    "valveStatusError": "Valve прибрала SteamID з команди \"status\" на офіційних серверах CS2 (вони є лише на серверах спільноти). Відкрийте «Нещодавні гравці» Steam, натисніть Ctrl+A → Ctrl+C і вставте сюди — або вставте посилання на матч FACEIT.",
+    "faceitNotFoundError": "Не вдалося завантажити гравців цієї кімнати FACEIT. Перевірте посилання і спробуйте ще раз.",
+    "pastedFromHtmlNote": "Витягнуто {count} посилань гравців зі сторінки — натисніть «Перевірити лобі».",
+    "faceitLevelBadge": "FACEIT рів. {level}"
   }
 }

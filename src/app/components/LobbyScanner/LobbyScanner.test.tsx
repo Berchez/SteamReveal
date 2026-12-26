@@ -106,4 +106,125 @@ describe('LobbyScanner', () => {
       expect.stringContaining('CheaterOne'),
     );
   });
+
+  it('renders a direct link to Steam Recent Players helper banner', () => {
+    render(<LobbyScanner />);
+    expect(screen.getByText('recentPlayersHint')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'recentPlayersCta' });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://steamcommunity.com/my/friends/coplay',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('detects Official Valve CS2 status dump without calling /api/lobby', () => {
+    render(<LobbyScanner />);
+    const valveDump = [
+      '[Client] ---------players--------',
+      "[Client] 65280    03:14    8    0     active 786432 'Berchez'",
+      '[Client] Official Valve Server',
+    ].join('\n');
+
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: valveDump },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'scanButton' }));
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('valveStatusError');
+    expect(globalFetch).not.toHaveBeenCalled();
+  });
+
+  it('extracts player profile URLs from pasted Steam Recent Players HTML', () => {
+    render(<LobbyScanner />);
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+    const html = [
+      '<div class="global_header"><a href="https://steamcommunity.com/id/myownnavbar">Me</a></div>',
+      '<div class="friend_block_v2"><a class="selectable_overlay" href="https://steamcommunity.com/profiles/76561198000000001"></a></div>',
+      '<div class="friend_block_v2"><a class="selectable_overlay" href="https://steamcommunity.com/id/rivalplayer"></a></div>',
+    ].join('');
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/html' ? html : ''),
+      },
+    });
+
+    expect(textarea.value).toBe(
+      'https://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/rivalplayer',
+    );
+    expect(screen.getByText('pastedFromHtmlNote:{"count":2}')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'clearButton' }));
+    expect(textarea.value).toBe('');
+    expect(
+      screen.queryByText('pastedFromHtmlNote:{"count":2}'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows FACEIT room not found error when API returns FACEIT_MATCH_NOT_FOUND', async () => {
+    globalFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({
+        error: { code: 'FACEIT_MATCH_NOT_FOUND', message: 'Not found' },
+      }),
+    });
+
+    render(<LobbyScanner />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: {
+        value: 'https://www.faceit.com/pt/cs2/room/1-missing-room-id',
+      },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'scanButton' }));
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('faceitNotFoundError');
+  });
+
+  it('displays FACEIT skill level badge and team name when present in player rows', async () => {
+    globalFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        players: [
+          {
+            steamId: '76561198000000010',
+            nickname: 'FaceitPro',
+            avatarUrl: null,
+            countryCode: 'BR',
+            accountCreatedAt: '2016-01-01T00:00:00.000Z',
+            accountAgeYears: 10,
+            isPublic: true,
+            vacBanned: false,
+            vacBans: 0,
+            gameBans: 0,
+            daysSinceLastBan: 0,
+            economyBan: null,
+            verdict: null,
+            faceitLevel: 10,
+            teamName: 'team_alpha',
+          },
+        ],
+        unresolved: [],
+        truncatedCount: 0,
+      }),
+    });
+
+    render(<LobbyScanner />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: {
+        value: 'https://www.faceit.com/en/cs2/room/1-abcdef-1234',
+      },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'scanButton' }));
+    });
+
+    expect(screen.getByText('faceitLevelBadge:{"level":10}')).toBeInTheDocument();
+    expect(screen.getByText('team_alpha')).toBeInTheDocument();
+  });
 });

@@ -1,4 +1,7 @@
 import {
+  extractFaceitMatchId,
+  extractSteamUrlsFromHtml,
+  isOfficialValveStatusWithoutIds,
   MAX_LOBBY_PLAYERS,
   parseLobbyInput,
   steamId2To64,
@@ -74,5 +77,83 @@ describe('parseLobbyInput', () => {
       targets: [],
       truncatedCount: 0,
     });
+  });
+});
+
+describe('isOfficialValveStatusWithoutIds', () => {
+  it('detects real CS2 Official Valve Server status output that hides SteamIDs', () => {
+    const valveStatus = `
+[Client] steamid  : [A:1:465513474:53229] (90300609827122178)
+[Client] ---------players--------
+[Client]   id     time ping loss      state   rate name
+[Client] 65280    03:14    8    0     active 786432 'Berchez'
+[Client] 65281    03:16   10    0     active 786432 'Kamada'
+[Client] Official Valve Server
+[Client] #end
+    `;
+    expect(parseLobbyInput(valveStatus).targets).toEqual([]);
+    expect(isOfficialValveStatusWithoutIds(valveStatus)).toBe(true);
+  });
+
+  it('returns false for regular text or status dumps that do contain SteamIDs', () => {
+    expect(isOfficialValveStatusWithoutIds('hello world')).toBe(false);
+    expect(
+      isOfficialValveStatusWithoutIds(
+        '# 2 1 "Alpha" [U:1:22202] 10:21 42 0 active',
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('extractFaceitMatchId', () => {
+  it('extracts match IDs from localized and plain FACEIT CS2/CSGO room URLs', () => {
+    expect(
+      extractFaceitMatchId(
+        'https://www.faceit.com/pt/cs2/room/1-2345abcd-ef67-8901-abcd-ef0123456789/scoreboard',
+      ),
+    ).toBe('1-2345abcd-ef67-8901-abcd-ef0123456789');
+    expect(
+      extractFaceitMatchId(
+        'https://faceit.com/en/csgo/room/1-aaaa1111-2222-3333-4444-555566667777',
+      ),
+    ).toBe('1-aaaa1111-2222-3333-4444-555566667777');
+    expect(extractFaceitMatchId('https://steamcommunity.com/id/test')).toBeNull();
+  });
+});
+
+describe('extractSteamUrlsFromHtml', () => {
+  it('prioritizes Steam coplay player cards and skips the navbar self-profile link', () => {
+    const coplayHtml = `
+      <div id="global_header">
+        <a href="https://steamcommunity.com/id/myownaccount/">My Profile</a>
+        <a href="https://steamcommunity.com/id/myownaccount/friends">Friends</a>
+      </div>
+      <div class="coplayGroup">
+        <div class="friend_block_v2">
+          <a class="selectable_overlay" href="https://steamcommunity.com/profiles/76561198000000001"></a>
+        </div>
+        <div class="friend_block_v2">
+          <a class="selectable_overlay" href="https://steamcommunity.com/id/KamadaCS"></a>
+        </div>
+      </div>
+    `;
+    expect(extractSteamUrlsFromHtml(coplayHtml)).toEqual([
+      'https://steamcommunity.com/profiles/76561198000000001',
+      'https://steamcommunity.com/id/KamadaCS',
+    ]);
+  });
+
+  it('falls back to bare Steam profile links in generic HTML and ignores subpaths like /friends or /my', () => {
+    const genericHtml = `
+      <a href="https://steamcommunity.com/my/friends/coplay">Recent</a>
+      <a href="https://steamcommunity.com/profiles/76561198000000001/inventory">Inv</a>
+      <a href="https://steamcommunity.com/profiles/76561198000000002/">Player 2</a>
+      <a href="https://steamcommunity.com/id/PlayerThree">Player 3</a>
+      <a href="https://steamcommunity.com/id/playerthree/">Duplicate</a>
+    `;
+    expect(extractSteamUrlsFromHtml(genericHtml)).toEqual([
+      'https://steamcommunity.com/profiles/76561198000000002',
+      'https://steamcommunity.com/id/PlayerThree',
+    ]);
   });
 });

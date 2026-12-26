@@ -5,7 +5,12 @@ import type { VerifiedCheaterVerdict } from '@/lib/analytics/types';
 import { normalizeCountryCode } from '@/lib/countryFlag';
 import getSteamApiKey from '@/lib/getSteamApiKey';
 import logRouteError from '@/lib/logRouteError';
-import { parseLobbyInput } from '@/lib/lobby/parseLobbyInput';
+import {
+  extractFaceitMatchId,
+  isOfficialValveStatusWithoutIds,
+  MAX_LOBBY_PLAYERS,
+  parseLobbyInput,
+} from '@/lib/lobby/parseLobbyInput';
 import { createRateLimiter, getRequestIp } from '@/lib/rateLimit';
 import { isSteamId64 } from '@/lib/steamId';
 import { sanitizeSteamNickname } from '@/lib/steamNickname';
@@ -57,6 +62,76 @@ export interface LobbyPlayerResult {
   daysSinceLastBan: number;
   economyBan: string | null;
   verdict: VerifiedCheaterVerdict | null;
+  faceitLevel: number | null;
+  teamName: string | null;
+}
+
+interface FaceitMatchPlayerMeta {
+  faceitLevel: number | null;
+  teamName: string | null;
+}
+
+interface RawFaceitRosterPlayer {
+  game_player_id?: unknown;
+  game_skill_level?: unknown;
+}
+
+interface RawFaceitTeam {
+  name?: unknown;
+  roster?: RawFaceitRosterPlayer[];
+}
+
+async function fetchFaceitMatchPlayers(
+  matchId: string,
+  faceitApiKey: string,
+): Promise<{
+  steamIds: string[];
+  metaBySteamId: Map<string, FaceitMatchPlayerMeta>;
+} | null> {
+  try {
+    const res = await withTimeout(
+      fetch(
+        `https://open.faceit.com/data/v4/matches/${encodeURIComponent(matchId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${faceitApiKey}`,
+            Accept: 'application/json',
+          },
+          cache: 'no-store',
+        },
+      ),
+      'lobby:FaceitMatch',
+      4500,
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      teams?: { faction1?: RawFaceitTeam; faction2?: RawFaceitTeam };
+    };
+    const factions = [data?.teams?.faction1, data?.teams?.faction2];
+    const steamIds: string[] = [];
+    const metaBySteamId = new Map<string, FaceitMatchPlayerMeta>();
+    factions.forEach((team) => {
+      const teamName =
+        typeof team?.name === 'string' && team.name.trim().length > 0
+          ? team.name.trim()
+          : null;
+      (team?.roster ?? []).forEach((player) => {
+        const id = player?.game_player_id;
+        if (!isSteamId64(id) || metaBySteamId.has(id)) return;
+        if (steamIds.length >= MAX_LOBBY_PLAYERS) return;
+        const level =
+          typeof player.game_skill_level === 'number' &&
+          Number.isFinite(player.game_skill_level)
+            ? player.game_skill_level
+            : null;
+        steamIds.push(id);
+        metaBySteamId.set(id, { faceitLevel: level, teamName });
+      });
+    });
+    return { steamIds, metaBySteamId };
+  } catch {
+    return null;
+  }
 }
 
 const VERDICT_SORT_RANK: Record<string, number> = {
@@ -132,7 +207,16 @@ export async function POST(req: Request) {
   }
 
   const { targets, truncatedCount } = parseLobbyInput(rawInput);
-  if (targets.length === 0) {
+  const faceitMatchId = targets.length === 0 ? extractFaceitMatchId(rawInput) : null;
+
+  if (targets.length === 0 && !faceitMatchId) {
+    if (isOfficialValveStatusWithoutIds(rawInput)) {
+      return errorResponse(
+        'Valve removed player SteamIDs from the CS2 status command on official servers.',
+        400,
+        'VALVE_STATUS_NO_IDS',
+      );
+    }
     return errorResponse(
       'No valid Steam profiles or IDs found in input.',
       400,
@@ -153,6 +237,36 @@ export async function POST(req: Request) {
     const resolvedIds: string[] = [];
     const unresolved: string[] = [];
     const seenIds = new Set<string>();
+    let faceitMetaBySteamId = new Map<string, FaceitMatchPlayerMeta>();
+
+    if (faceitMatchId) {
+      const faceitApiKey = process.env.FACEIT_API_KEY?.trim() ?? '';
+      if (!faceitApiKey) {
+        return errorResponse(
+          'FACEIT room lookup is currently unavailable.',
+          503,
+          'UPSTREAM_ERROR',
+        );
+      }
+      const matchData = await fetchFaceitMatchPlayers(
+        faceitMatchId,
+        faceitApiKey,
+      );
+      if (!matchData || matchData.steamIds.length === 0) {
+        return errorResponse(
+          'Could not find players for that FACEIT match room.',
+          404,
+          'FACEIT_MATCH_NOT_FOUND',
+        );
+      }
+      faceitMetaBySteamId = matchData.metaBySteamId;
+      matchData.steamIds.forEach((id) => {
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
+          resolvedIds.push(id);
+        }
+      });
+    }
 
     const vanityTargets = targets.filter((t) => t.type === 'vanity');
     const directTargets = targets.filter((t) => t.type === 'steamId64');
@@ -269,6 +383,7 @@ export async function POST(req: Request) {
             ? b.EconomyBan
             : null;
 
+        const faceitMeta = faceitMetaBySteamId.get(steamId);
         return {
           steamId,
           nickname:
@@ -288,6 +403,8 @@ export async function POST(req: Request) {
           daysSinceLastBan,
           economyBan,
           verdict: verdictsMap.get(steamId) ?? null,
+          faceitLevel: faceitMeta?.faceitLevel ?? null,
+          teamName: faceitMeta?.teamName ?? null,
         };
       });
 
