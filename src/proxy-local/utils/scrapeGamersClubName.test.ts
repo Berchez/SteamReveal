@@ -200,7 +200,11 @@ describe('scrapeGamersClubName', () => {
 
       const result = await scrapeGamersClubNameWithStatus(STEAM_ID);
 
-      expect(result).toEqual({ name: null, notFound: true });
+      expect(result).toEqual({
+        name: null,
+        notFound: true,
+        liveScraped: true,
+      });
       // The miss is cached as CONFIRMED — that is the only way it may be
       // reported upstream as "this player has no GamersClub profile".
       expect(mockedSetCachedGcName).toHaveBeenCalledWith(STEAM_ID, null, true);
@@ -222,7 +226,11 @@ describe('scrapeGamersClubName', () => {
 
       const result = await scrapeGamersClubNameWithStatus(STEAM_ID);
 
-      expect(result).toEqual({ name: null, notFound: false });
+      expect(result).toEqual({
+        name: null,
+        notFound: false,
+        liveScraped: true,
+      });
       expect(mockedSetCachedGcName).not.toHaveBeenCalled();
     });
   });
@@ -253,7 +261,11 @@ describe('scrapeGamersClubName', () => {
 
       const result = await scrapeGamersClubNameWithStatus(STEAM_ID);
 
-      expect(result).toEqual({ name: 'New Nickname', notFound: false });
+      expect(result).toEqual({
+      name: 'New Nickname',
+      notFound: false,
+      liveScraped: true,
+    });
       expect(mockedAxios.get).toHaveBeenCalledTimes(2);
       expect(mockedSetCachedGcName).toHaveBeenCalledWith(
         STEAM_ID,
@@ -287,7 +299,14 @@ describe('scrapeGamersClubName', () => {
 
       // A failed refresh must not turn into "no GC profile" — the last
       // known good name is still the best answer we have.
-      expect(result).toEqual({ name: 'Old Nickname', notFound: false });
+      expect(result).toEqual({
+        name: 'Old Nickname',
+        notFound: false,
+        authError: {
+          cause: 'missing_credentials',
+          message: expect.any(String),
+        },
+      });
       expect(mockedAxios.get).not.toHaveBeenCalled();
       expect(mockedSetCachedGcName).not.toHaveBeenCalled();
     });
@@ -504,6 +523,64 @@ describe('scrapeGamersClubName', () => {
     // 403 is not 429/5xx -> isRetryableAxiosError says "don't retry"
     expect(mockedAxios.get).toHaveBeenCalledTimes(1);
     expect(mockedSetCachedGcName).not.toHaveBeenCalled();
+  });
+
+  it('surfaces authError with session_expired on cache-miss 403 from GamersClub backend', async () => {
+    mockedAxios.get.mockRejectedValueOnce(
+      makeAxiosError(403, {
+        'x-env-gc': 'Cluster',
+        'content-type': 'application/json; charset=UTF-8',
+      }),
+    );
+
+    const result = await scrapeGamersClubNameWithStatus(STEAM_ID);
+
+    expect(result).toEqual({
+      name: null,
+      notFound: false,
+      authError: {
+        cause: 'session_expired',
+        message: expect.any(String),
+      },
+    });
+    expect(mockedSetCachedGcName).not.toHaveBeenCalled();
+  });
+
+  it('serves stale cached name while still surfacing authError on a Cloudflare 403 refresh', async () => {
+    mockedGetCachedGcName.mockReturnValue({
+      name: 'Old Nickname',
+      cachedAt: Date.now() - 31 * 24 * 60 * 60 * 1000,
+    });
+    mockedIsGcNameEntryStale.mockReturnValue(true);
+    mockedAxios.get.mockRejectedValueOnce(
+      makeAxiosError(403, { 'cf-mitigated': 'challenge' }),
+    );
+
+    const result = await scrapeGamersClubNameWithStatus(STEAM_ID);
+
+    expect(result).toEqual({
+      name: 'Old Nickname',
+      notFound: false,
+      authError: {
+        cause: 'cloudflare_challenge',
+        message: expect.any(String),
+      },
+    });
+  });
+
+  it('surfaces missing_credentials authError when session cookie is missing', async () => {
+    delete process.env.GAMERSCLUB_SESSION_COOKIE;
+
+    const result = await scrapeGamersClubNameWithStatus(STEAM_ID);
+
+    expect(result).toEqual({
+      name: null,
+      notFound: false,
+      authError: {
+        cause: 'missing_credentials',
+        message: expect.any(String),
+      },
+    });
   });
 
   it('returns null and does NOT cache when the profile page has no matching name field', async () => {
@@ -898,8 +975,27 @@ describe('scrapeGamersClubBan', () => {
     expect(ban.sessions).toBeNull();
   });
 
-  it('is best-effort and returns not-banned on scrape errors', async () => {
-    mockedAxios.get.mockRejectedValue(makeAxiosError(403));
+  it('is best-effort on 403 errors and surfaces classified authError', async () => {
+    mockedAxios.get.mockRejectedValue(
+      makeAxiosError(403, { 'x-env-gc': 'Cluster' }),
+    );
+
+    const ban = await scrapeGamersClubBan(STEAM_ID);
+
+    expect(ban).toEqual({
+      name: null,
+      banned: false,
+      banReason: null,
+      sessions: null,
+      authError: {
+        cause: 'session_expired',
+        message: expect.any(String),
+      },
+    });
+  });
+
+  it('does NOT attach authError on non-403 server/network errors', async () => {
+    mockedAxios.get.mockRejectedValue(makeAxiosError(500));
 
     const ban = await scrapeGamersClubBan(STEAM_ID);
 
@@ -909,5 +1005,6 @@ describe('scrapeGamersClubBan', () => {
       banReason: null,
       sessions: null,
     });
+    expect(ban.authError).toBeUndefined();
   });
 });

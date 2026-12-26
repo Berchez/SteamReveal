@@ -15,6 +15,7 @@
     "db:delete-searches": "ts-node -O \"{\\\"module\\\": \\\"commonjs\\\"}\" scripts/delete-searches.ts",
     "db:delete-searcher-history": "ts-node -O \"{\\\"module\\\": \\\"commonjs\\\"}\" scripts/delete-searcher-history.ts",
     "smoke:gc": "ts-node -O \"{\\\"module\\\": \\\"commonjs\\\"}\" scripts/gc-selector-smoke.ts",
+    "gc:cookies": "ts-node -O \"{\\\"module\\\": \\\"commonjs\\\"}\" scripts/update-gc-cookies.ts",
     "check:ban": "ts-node -O \"{\\\"module\\\": \\\"commonjs\\\"}\" scripts/check-ban.ts",
     "db:migrate": "ts-node -O \"{\\\"module\\\": \\\"commonjs\\\"}\" scripts/migrate-db.ts",
     "db:migrate-data": "ts-node -O \"{\\\"module\\\": \\\"commonjs\\\"}\" scripts/migrate-data.ts",

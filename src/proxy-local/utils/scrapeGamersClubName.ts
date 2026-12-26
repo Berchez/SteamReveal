@@ -8,57 +8,48 @@ import {
   setCachedGcName,
   type CacheEntry,
 } from './gcNameCache';
+import {
+  DEFAULT_GAMERSCLUB_USER_AGENT,
+  getGamersClubCredentials,
+} from './gcCredentials';
+import {
+  GamersClubAuthError,
+  classifyGamersClub403,
+  describeAuthCause,
+  type GamersClubAuthErrorInfo,
+} from './gcAuthError';
 
 const BASE_URL = 'https://gamersclub.com.br';
 
-/**
- * Browser User-Agent sent with every GamersClub request.
- *
- * WARNING — this string is COUPLED to GAMERSCLUB_CF_CLEARANCE below:
- * Cloudflare binds its `cf_clearance` challenge-pass to the exact UA that
- * solved the challenge. Sending a clearance obtained under a different UA
- * gets a 403 ("Just a moment...") just like sending no clearance at all
- * (verified live: clearance + Chrome/151 UA -> 403, same clearance + the
- * Edge/152 UA below -> 200). Whenever the clearance is refreshed from a
- * browser, copy THAT browser's User-Agent here (or into
- * GAMERSCLUB_USER_AGENT) — never rotate one without the other.
- */
-// Exported so tests assert against the constant instead of hardcoding the
-// UA string (which rotates whenever the clearance is refreshed — a string
-// match would break on every bump with zero logic change).
-export const DEFAULT_GAMERSCLUB_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36 Edg/152.0.0.0';
+export { DEFAULT_GAMERSCLUB_USER_AGENT };
 
-// Read lazily (not at module load) so tests can override the env per case.
-const getUserAgent = (): string =>
-  process.env.GAMERSCLUB_USER_AGENT ?? DEFAULT_GAMERSCLUB_USER_AGENT;
-
-/**
- * Builds the Cookie header for GamersClub requests from the environment.
- *
- * TWO cookies are required since Cloudflare started challenging axios/Node
- * requests at the edge (previously `gclubsess` alone sufficed for months):
- *  - `gclubsess` (GAMERSCLUB_SESSION_COOKIE): the app session. Expires
- *    roughly every 7 days; refresh from a logged-in browser.
- *  - `cf_clearance` (GAMERSCLUB_CF_CLEARANCE): the Cloudflare
- *    managed-challenge pass. Without it every request dies at the edge with
- *    403 "Just a moment..." before the app is even reached. Also expires
- *    (and is bound to IP + the UA above) — refresh together with the UA.
- */
-const getCookieHeader = (): string => {
-  const sessionValue = process.env.GAMERSCLUB_SESSION_COOKIE;
-  if (!sessionValue) {
-    throw new Error(
+const resolveAuthContext = (): { cookie: string; userAgent: string } => {
+  const { sessionCookie, cfClearance, userAgent } = getGamersClubCredentials();
+  if (!sessionCookie) {
+    throw new GamersClubAuthError(
+      'missing_credentials',
       'GAMERSCLUB_SESSION_COOKIE environment variable is not set',
     );
   }
-  const clearanceValue = process.env.GAMERSCLUB_CF_CLEARANCE;
-  if (!clearanceValue) {
-    throw new Error(
+  if (!cfClearance) {
+    throw new GamersClubAuthError(
+      'missing_credentials',
       'GAMERSCLUB_CF_CLEARANCE environment variable is not set (Cloudflare challenges every request without it)',
     );
   }
-  return `gclubsess=${sessionValue}; cf_clearance=${clearanceValue}`;
+  return {
+    cookie: `gclubsess=${sessionCookie}; cf_clearance=${cfClearance}`,
+    userAgent,
+  };
+};
+
+const rethrowIfAuthError = (error: unknown): never => {
+  if (error instanceof GamersClubAuthError) throw error;
+  const cause = classifyGamersClub403(error);
+  if (cause) {
+    throw new GamersClubAuthError(cause, describeAuthCause(cause));
+  }
+  throw error;
 };
 
 /**
@@ -102,6 +93,7 @@ type PlayerLookupResult =
 const resolvePlayerUrl = async (
   steamId: string,
   cookie: string,
+  userAgent: string,
 ): Promise<PlayerLookupResult> => {
   const steamProfileUrl = `https://steamcommunity.com/profiles/${steamId}/`;
   const searchUrl = `${BASE_URL}/buscar?busca=${encodeURIComponent(steamProfileUrl)}`;
@@ -114,7 +106,7 @@ const resolvePlayerUrl = async (
         maxRedirects: 0,
         timeout: 10000,
         headers: {
-          'User-Agent': getUserAgent(),
+          'User-Agent': userAgent,
           Cookie: cookie,
         },
         validateStatus: (status) =>
@@ -295,6 +287,8 @@ export type GamersClubProfile = {
    * players active on this invasive-anti-cheat platform.
    */
   sessions: number | null;
+  authError?: GamersClubAuthErrorInfo;
+  liveScraped?: boolean;
 };
 
 /**
@@ -308,8 +302,13 @@ const scrapeGamersClubProfile = async (
 ): Promise<GamersClubProfile | null> => {
   if (!steamId) return null;
 
-  const cookie = getCookieHeader();
-  const lookup = await resolvePlayerUrl(steamId, cookie);
+  const { cookie, userAgent } = resolveAuthContext();
+  let lookup: PlayerLookupResult;
+  try {
+    lookup = await resolvePlayerUrl(steamId, cookie, userAgent);
+  } catch (error) {
+    return rethrowIfAuthError(error);
+  }
 
   if (lookup.status === 'not_found') {
     // Confirmed by GamersClub itself that this Steam ID has no profile.
@@ -329,20 +328,25 @@ const scrapeGamersClubProfile = async (
 
   console.debug(`[GamersClub] Fetching profile from ${playerUrl}`);
 
-  const profileResponse = await withRetry(
-    () =>
-      axios.get(playerUrl, {
-        timeout: 60000,
-        headers: {
-          'User-Agent': getUserAgent(),
-          Accept:
-            'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-          'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
-          Cookie: cookie,
-        },
-      }),
-    { shouldRetry: isRetryableAxiosError },
-  );
+  let profileResponse;
+  try {
+    profileResponse = await withRetry(
+      () =>
+        axios.get(playerUrl, {
+          timeout: 60000,
+          headers: {
+            'User-Agent': userAgent,
+            Accept:
+              'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+            'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
+            Cookie: cookie,
+          },
+        }),
+      { shouldRetry: isRetryableAxiosError },
+    );
+  } catch (error) {
+    return rethrowIfAuthError(error);
+  }
 
   console.debug(
     `[GamersClub] Profile page status: ${profileResponse.status}`,
@@ -374,11 +378,27 @@ const scrapeGamersClubProfile = async (
  * instead of logging a bare status code.
  */
 const describeScrapeError = (error: unknown): string => {
-  const message = getErrorMessage(error);
-  if (axios.isAxiosError(error) && error.response?.status === 403) {
-    return `${message} (likely expired/desynced GAMERSCLUB_CF_CLEARANCE or GAMERSCLUB_USER_AGENT — refresh both together from the same browser session)`;
+  if (error instanceof GamersClubAuthError) {
+    return `[${error.causeKind}] ${error.message}`;
   }
-  return message;
+  const cause = classifyGamersClub403(error);
+  if (cause) {
+    return `[${cause}] ${describeAuthCause(cause)}`;
+  }
+  return getErrorMessage(error);
+};
+
+const toAuthErrorInfo = (
+  error: unknown,
+): GamersClubAuthErrorInfo | undefined => {
+  if (error instanceof GamersClubAuthError) {
+    return { cause: error.causeKind, message: error.message };
+  }
+  const cause = classifyGamersClub403(error);
+  if (cause) {
+    return { cause, message: describeAuthCause(cause) };
+  }
+  return undefined;
 };
 
 /**
@@ -393,6 +413,8 @@ const describeScrapeError = (error: unknown): string => {
 export type GamersClubNameResult = {
   name: string | null;
   notFound: boolean;
+  authError?: GamersClubAuthErrorInfo;
+  liveScraped?: boolean;
 };
 
 /**
@@ -439,7 +461,7 @@ const scrapeGamersClubNameWithStatus = async (
       return { name: null, notFound: false };
     }
     if (profile.name !== null) {
-      return { name: profile.name, notFound: false };
+      return { name: profile.name, notFound: false, liveScraped: true };
     }
 
     // A null profile name is only a confirmed miss when the scrape wrote a
@@ -450,6 +472,7 @@ const scrapeGamersClubNameWithStatus = async (
     return {
       name: null,
       notFound: isConfirmedMiss(refreshed),
+      liveScraped: true,
     };
   } catch (error) {
     // Network errors, timeouts, missing cookie, non-retryable 4xx, etc.
@@ -458,10 +481,19 @@ const scrapeGamersClubNameWithStatus = async (
       `GamersClub scraping error for Steam ID ${steamId}:`,
       describeScrapeError(error),
     );
+    const authError = toAuthErrorInfo(error);
     if (cached) {
-      return { name: cached.name, notFound: isConfirmedMiss(cached) };
+      return {
+        name: cached.name,
+        notFound: isConfirmedMiss(cached),
+        ...(authError ? { authError } : {}),
+      };
     }
-    return { name: null, notFound: false };
+    return {
+      name: null,
+      notFound: false,
+      ...(authError ? { authError } : {}),
+    };
   }
 };
 
@@ -477,22 +509,32 @@ const scrapeGamersClubName = async (
  * Checks whether a Steam ID is banned/punished on GamersClub. Always does a
  * fresh scrape (never reuses the cached name) so the result reflects the
  * current profile. Best-effort: on any error it resolves to "not banned"
- * rather than throwing, so the caller's analysis never breaks.
+ * rather than throwing, so the caller's analysis never breaks. Auth failures
+ * (HTTP 403 / missing credentials) attach `authError` so the HTTP proxy can
+ * respond with HTTP 403 and fire operator alerts.
  */
 const scrapeGamersClubBan = async (
   steamId: string,
 ): Promise<GamersClubProfile> => {
   try {
     const profile = await scrapeGamersClubProfile(steamId);
-    return (
-      profile ?? { name: null, banned: false, banReason: null, sessions: null }
-    );
+    if (!profile) {
+      return { name: null, banned: false, banReason: null, sessions: null };
+    }
+    return { ...profile, liveScraped: true };
   } catch (error) {
     console.error(
       `GamersClub ban scraping error for Steam ID ${steamId}:`,
       describeScrapeError(error),
     );
-    return { name: null, banned: false, banReason: null, sessions: null };
+    const authError = toAuthErrorInfo(error);
+    return {
+      name: null,
+      banned: false,
+      banReason: null,
+      sessions: null,
+      ...(authError ? { authError } : {}),
+    };
   }
 };
 
