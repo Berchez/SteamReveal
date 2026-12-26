@@ -63,7 +63,10 @@ describe('buildPlayerSitemapEntries', () => {
       entries[0] as { alternates?: { languages?: Record<string, string> } }
     ).alternates?.languages;
     expect(Object.keys(languages ?? {}).sort()).toEqual(
-      [...SUPPORTED_LOCALES].sort(),
+      [...SUPPORTED_LOCALES, 'x-default'].sort(),
+    );
+    expect(languages?.['x-default']).toBe(
+      `${SITE_BASE_URL}/en/player/76561198000000001`,
     );
     expect(languages?.pt).toBe(
       `${SITE_BASE_URL}/pt/player/76561198000000001`,

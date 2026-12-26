@@ -53,6 +53,7 @@ import type {
   BanWatchTarget,
   BanAlertNotification,
   PopularProfile,
+  VerifiedCheaterVerdict,
 } from './types';
 import { toSqlBool, nullableText } from './sqlHelpers';
 import {
@@ -71,6 +72,8 @@ import {
 } from '../watch/limits';
 import { requireRemoteTursoToken } from '../env';
 import { isSteamId64 } from '../steamId';
+import { classifyCheaterOutcome } from '../cheaterOutcomeBands';
+import { normalizeCheaterScoreFraction } from '../cheaterShareMeta';
 import {
   filterValidFriends,
   filterValidGames,
@@ -3721,6 +3724,123 @@ export const recordBanReveal = async (
  * subscription id (see enqueueBanAlertForSubscription), so a finer check
  * is not expressible without a schema change.
  */
+/**
+ * Persists a server-verified cheater verdict into player_cheater_verdicts
+ * (023). Called EXCLUSIVELY by POST /api/getCheaterProbability — never by
+ * unauthenticated analytics write routes. No-op when DATABASE_URL is unset.
+ */
+export const upsertVerifiedCheaterVerdict = async (
+  steamId: string,
+  score: number,
+  computedAt: string = new Date().toISOString(),
+): Promise<void> => {
+  assertSteamId64(steamId);
+  const normalizedScore = normalizeCheaterScoreFraction(score);
+  if (normalizedScore === null) {
+    throw new Error(
+      'Invalid score for verified cheater verdict: expected finite number in 0..100',
+    );
+  }
+  if (!process.env.DATABASE_URL) return;
+  const db = await getClient();
+  await withSchemaHint(
+    db.execute({
+      sql: `INSERT INTO player_cheater_verdicts (steam_id, score, computed_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(steam_id) DO UPDATE SET
+              score = excluded.score,
+              computed_at = excluded.computed_at`,
+      args: [steamId, normalizedScore, computedAt],
+    }),
+  );
+};
+
+/**
+ * Reads the latest server-verified cheater verdict for public OG cards and
+ * metadata. Returns null when missing, expired (> maxAgeDays), invalid, or
+ * when DATABASE_URL is unset.
+ */
+export const getVerifiedCheaterVerdict = async (
+  steamId: string,
+  maxAgeDays = 30,
+): Promise<VerifiedCheaterVerdict | null> => {
+  assertSteamId64(steamId);
+  if (!Number.isFinite(maxAgeDays) || maxAgeDays <= 0) {
+    throw new Error(
+      'Invalid maxAgeDays for verified cheater verdict: expected positive finite number',
+    );
+  }
+  if (!process.env.DATABASE_URL) return null;
+  const db = await getClient();
+  const cutoffIso = new Date(
+    Date.now() - maxAgeDays * 86_400_000,
+  ).toISOString();
+  const row = await withSchemaHint(
+    db.execute({
+      sql: `SELECT score, computed_at
+            FROM player_cheater_verdicts
+            WHERE steam_id = ? AND computed_at >= ?`,
+      args: [steamId, cutoffIso],
+    }),
+  );
+  if (row.rows.length === 0) return null;
+  const record = row.rows[0] as Record<string, unknown>;
+  const score = normalizeCheaterScoreFraction(Number(record.score));
+  if (score === null) return null;
+  return {
+    score,
+    outcome: classifyCheaterOutcome(score),
+    computedAt: String(record.computed_at),
+  };
+};
+
+/**
+ * Batch lookup of server-verified cheater verdicts for Lobby Scanner.
+ * Deduplicates and filters to valid SteamID64s (max 10) in a single query.
+ * Returns an empty Map when DATABASE_URL is unset or no valid IDs remain.
+ */
+export const getVerifiedCheaterVerdictsBatch = async (
+  steamIds: string[],
+  maxAgeDays = 30,
+): Promise<Map<string, VerifiedCheaterVerdict>> => {
+  const result = new Map<string, VerifiedCheaterVerdict>();
+  if (!Number.isFinite(maxAgeDays) || maxAgeDays <= 0) {
+    throw new Error(
+      'Invalid maxAgeDays for verified cheater verdicts batch: expected positive finite number',
+    );
+  }
+  const uniqueIds = Array.from(
+    new Set(steamIds.filter((id) => isSteamId64(id))),
+  ).slice(0, 10);
+  if (uniqueIds.length === 0 || !process.env.DATABASE_URL) return result;
+
+  const db = await getClient();
+  const cutoffIso = new Date(
+    Date.now() - maxAgeDays * 86_400_000,
+  ).toISOString();
+  const placeholders = uniqueIds.map(() => '?').join(', ');
+  const rows = await withSchemaHint(
+    db.execute({
+      sql: `SELECT steam_id, score, computed_at
+            FROM player_cheater_verdicts
+            WHERE steam_id IN (${placeholders}) AND computed_at >= ?`,
+      args: [...uniqueIds, cutoffIso],
+    }),
+  );
+  rows.rows.forEach((raw) => {
+    const record = raw as Record<string, unknown>;
+    const score = normalizeCheaterScoreFraction(Number(record.score));
+    if (score === null) return;
+    const steamId = String(record.steam_id);
+    result.set(steamId, {
+      score,
+      outcome: classifyCheaterOutcome(score),
+      computedAt: String(record.computed_at),
+    });
+  });
+  return result;
+};
+
 export const getBanSubscriberState = async (
   subscriberSteamId: string,
 ): Promise<{ locale: string | null } | null> => {

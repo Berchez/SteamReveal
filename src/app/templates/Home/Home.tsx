@@ -236,6 +236,8 @@ export default function Home({
             cheaterData={cheaterData}
             cheaterError={cheaterError}
             nickname={targetInfoJson?.profileInfo?.nickname ?? ''}
+            steamId={targetInfoJson?.profileInfo?.steamID ?? ''}
+            avatarUrl={targetInfoJson?.profileInfo?.avatar?.large}
             onRetry={retryCheaterReport}
             friendsVisibility={friendsVisibility}
           />

@@ -123,7 +123,16 @@
     "shareOnTelegram": "Поделиться в Telegram",
     "share": "Поделиться",
     "shareText": "Посмотрите публичный анализ Steam игрока {nickname} на SteamReveal",
-    "shareTextFallback": "Посмотрите этот публичный анализ Steam на SteamReveal"
+    "shareTextFallback": "Посмотрите этот публичный анализ Steam на SteamReveal",
+    "ogCheaterSubtitle": "Анализ риска читов в CS2",
+    "ogProfileSubtitle": "Steam OSINT • Близкие друзья • Локация • Риск CS2",
+    "copySummary": "Скопировать сводку",
+    "copyImage": "Копировать изображение",
+    "imageCopied": "Изображение скопировано!",
+    "downloadImage": "Скачать PNG",
+    "imageDownloaded": "PNG сохранён!",
+    "imageError": "Не удалось создать изображение.",
+    "shareResultLabel": "Поделиться вердиктом"
   },
   "SupportMe": {
     "supportTitle": "Спасибо за использование сайта! 💖",
@@ -201,7 +210,8 @@
       "title": "Анализ профиля Steam игрока {nickname}",
       "description": "Посмотрите публичные данные Steam игрока {nickname}, возможное местоположение и анализ друзей на SteamReveal.",
       "fallbackTitle": "SteamReveal - Анализ профилей Steam",
-      "fallbackDescription": "SteamReveal — это OSINT-инструмент для сообщества Steam. Анализируйте профили Steam, находите реальных друзей и определяйте местоположение игроков с помощью публичных данных."
+      "fallbackDescription": "SteamReveal — это OSINT-инструмент для сообщества Steam. Анализируйте профили Steam, находите реальных друзей и определяйте местоположение игроков с помощью публичных данных.",
+      "descriptionWithVerdict": "Анализ {nickname} на SteamReveal. Проверенный вердикт CS2: {verdict}. Близкие друзья, вероятное местоположение и факторы риска."
     }
   },
   "Watch": {
@@ -271,5 +281,41 @@
     "watchHistoryReconnectWaiting": "Ждём, пока бот примет заявку — список обновится сам.",
     "watchHistoryHiddenCount": "{count} скрытых поисков",
     "watchHistoryPausedWatchNote": "Это возвращает только историю — чтобы снова получать уведомления, начните наблюдение."
+  },
+  "Lobby": {
+    "metaTitle": "Сканер лобби CS2 — SteamReveal",
+    "metaDescription": "Вставьте вывод команды status из CS2 или до 10 ссылок/ID Steam, чтобы сравнить баны, возраст аккаунтов и проверенные вердикты.",
+    "navLink": "Сканер лобби",
+    "title": "Сканер лобби CS2",
+    "subtitle": "Вставьте вывод команды \"status\" из консоли CS2 или до 10 ссылок/ID Steam для мгновенной проверки всего лобби.",
+    "placeholder": "Пример:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "scanButton": "Проверить лобби",
+    "scanning": "Проверка…",
+    "clearButton": "Очистить",
+    "copySummary": "Скопировать сводку",
+    "copied": "Скопировано!",
+    "backHome": "← Поиск по профилю",
+    "emptyError": "Вставьте хотя бы одну ссылку Steam, SteamID или вывод status CS2.",
+    "genericError": "Не удалось проверить лобби. Попробуйте снова.",
+    "truncatedNote": "Лимит 10 игроков — {count} лишних записей пропущено.",
+    "unresolvedNote": "Не удалось найти ссылки: {items}",
+    "kpiTotal": "Игроки",
+    "kpiBans": "VAC / игровые баны",
+    "kpiVerdicts": "Сохранённые вердикты",
+    "kpiNewAccounts": "Аккаунты < 1 года",
+    "colPlayer": "Игрок",
+    "colAge": "Возраст",
+    "colBans": "Баны Steam",
+    "colVerdict": "Вердикт CS2",
+    "colAction": "Действие",
+    "privateProfile": "Скрыт",
+    "ageYears": "{years} г.",
+    "ageNew": "Новый (< 1 г.)",
+    "ageHidden": "Скрыт",
+    "banClean": "Чисто",
+    "banSummary": "{count} бан(ов) · {days} дн. назад",
+    "verdictNone": "Не проверялся",
+    "investigate": "Открыть",
+    "summaryHeader": "🎮 SteamReveal Сканер лобби ({count} игроков)"
   }
 }

@@ -5,7 +5,24 @@ import { useTranslations } from 'next-intl';
 import SupportedFormatsSection from './SupportedFormatsSection';
 
 jest.mock('next-intl', () => ({
+  useLocale: () => 'en',
   useTranslations: jest.fn(),
+}));
+
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({
+    href,
+    children,
+    ...props
+  }: {
+    href: string;
+    children: React.ReactNode;
+  }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
 }));
 
 describe('SupportedFormatsSection', () => {

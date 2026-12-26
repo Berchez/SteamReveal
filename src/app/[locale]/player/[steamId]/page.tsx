@@ -2,7 +2,10 @@ import React from 'react';
 import { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import Home from '@/app/templates/Home';
+import { getVerifiedCheaterVerdict } from '@/lib/analytics/db';
+import { OUTCOME_TITLE_KEYS } from '@/lib/cheaterShareMeta';
 import getPlayerProfile from '@/lib/getPlayerProfile';
+import withTimeout from '@/lib/withTimeout';
 import { SITE_BASE_URL, SUPPORTED_LOCALES } from '@/locales';
 
 export const revalidate = 21600;
@@ -34,17 +37,38 @@ export async function generateMetadata({
     };
   }
 
+  const verdict = profile.steamID
+    ? await withTimeout(
+        getVerifiedCheaterVerdict(profile.steamID),
+        'metadata:verdict',
+        2000,
+      ).catch(() => null)
+    : null;
+
   const title = t('title', { nickname: profile.nickname });
-  const description = t('description', { nickname: profile.nickname });
+  let description = t('description', { nickname: profile.nickname });
+  if (verdict) {
+    const tCheater = await getTranslations({
+      locale,
+      namespace: 'CheaterReport',
+    });
+    description = t('descriptionWithVerdict', {
+      nickname: profile.nickname,
+      verdict: tCheater(OUTCOME_TITLE_KEYS[verdict.outcome]),
+    });
+  }
 
   const canonicalPath = `/${locale}/player/${encodeURIComponent(steamId)}`;
-  const languages = Object.fromEntries(
-    SUPPORTED_LOCALES.map((supported) => [
-      supported,
-      `/${supported}/player/${encodeURIComponent(steamId)}`,
-    ]),
-  );
-  const images = profile.avatar?.large ? [profile.avatar.large] : undefined;
+  const ogImageUrl = `${canonicalPath}/opengraph-image`;
+  const languages = {
+    ...Object.fromEntries(
+      SUPPORTED_LOCALES.map((supported) => [
+        supported,
+        `/${supported}/player/${encodeURIComponent(steamId)}`,
+      ]),
+    ),
+    'x-default': `${SITE_BASE_URL}/en/player/${encodeURIComponent(steamId)}`,
+  };
 
   return {
     title,
@@ -59,17 +83,20 @@ export async function generateMetadata({
       url: canonicalPath,
       siteName: 'SteamReveal',
       type: 'profile',
-      images,
+      images: [
+        {
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
     },
     twitter: {
-      // summary (not summary_large_image): the Steam avatar tops out at
-      // 184px and large-image cards want ~300px+ wide — a small image
-      // renders poorly or gets discarded, while summary's 144px floor
-      // fits exactly.
-      card: 'summary',
+      card: 'summary_large_image',
       title,
       description,
-      images,
+      images: [ogImageUrl],
     },
   };
 }
@@ -80,5 +107,34 @@ export default async function PlayerPage({
   setRequestLocale(locale);
   const initialProfile = await getPlayerProfile(steamId);
 
-  return <Home initialProfile={initialProfile} />;
+  const jsonLd = initialProfile
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'ProfilePage',
+        url: `${SITE_BASE_URL}/${locale}/player/${encodeURIComponent(steamId)}`,
+        mainEntity: {
+          '@type': 'Person',
+          name: initialProfile.nickname,
+          identifier: initialProfile.steamID,
+          ...(initialProfile.avatar?.large
+            ? { image: initialProfile.avatar.large }
+            : {}),
+          ...(initialProfile.url ? { sameAs: [initialProfile.url] } : {}),
+        },
+      }
+    : null;
+
+  return (
+    <>
+      {jsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+          }}
+        />
+      )}
+      <Home initialProfile={initialProfile} />
+    </>
+  );
 }

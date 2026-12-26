@@ -136,6 +136,11 @@ const BAN_WATCH_ALERT_STATE_MIGRATION_SQL = fs.readFileSync(
   'utf8',
 );
 
+const PLAYER_CHEATER_VERDICTS_MIGRATION_SQL = fs.readFileSync(
+  path.join(__dirname, 'migrations', '023_player_cheater_verdicts.sql'),
+  'utf8',
+);
+
 // In-memory: one connection, one database, nothing to clean up afterwards.
 const DATABASE_URL = 'file::memory:';
 
@@ -202,6 +207,9 @@ type DbApi = {
   listBanAlertsForSubscriber: typeof import('./db').listBanAlertsForSubscriber;
   getBanSubscriptionById: typeof import('./db').getBanSubscriptionById;
   recordBanReveal: typeof import('./db').recordBanReveal;
+  upsertVerifiedCheaterVerdict: typeof import('./db').upsertVerifiedCheaterVerdict;
+  getVerifiedCheaterVerdict: typeof import('./db').getVerifiedCheaterVerdict;
+  getVerifiedCheaterVerdictsBatch: typeof import('./db').getVerifiedCheaterVerdictsBatch;
 };
 
 /**
@@ -410,6 +418,11 @@ describe('analytics db integration against real libSQL', () => {
     )) {
       await db.executeForTests(statement);
     }
+    for (const statement of splitSqlStatements(
+      PLAYER_CHEATER_VERDICTS_MIGRATION_SQL,
+    )) {
+      await db.executeForTests(statement);
+    }
   });
 
   beforeEach(async () => {
@@ -433,6 +446,7 @@ describe('analytics db integration against real libSQL', () => {
     await db.executeForTests('DELETE FROM ban_watch_reveals');
     await db.executeForTests('DELETE FROM ban_watch_subscriptions');
     await db.executeForTests('DELETE FROM ban_watch_targets');
+    await db.executeForTests('DELETE FROM player_cheater_verdicts');
   });
 
   afterAll(async () => {
@@ -3189,6 +3203,87 @@ describe('analytics db integration against real libSQL', () => {
         targetSteamId: TARGET_C,
         targetNickname: null,
       });
+    });
+  });
+
+  describe('player_cheater_verdicts against real libSQL', () => {
+    const TARGET = '76561198000000099';
+
+    it('round-trips upsert/read, classifies outcome, and overwrites on repeat calculation', async () => {
+      await db.upsertVerifiedCheaterVerdict(TARGET, 0.72);
+      const first = await db.getVerifiedCheaterVerdict(TARGET);
+      expect(first).toMatchObject({ score: 0.72, outcome: 'highlySuspect' });
+      expect(typeof first?.computedAt).toBe('string');
+
+      await db.upsertVerifiedCheaterVerdict(TARGET, 0.15);
+      const second = await db.getVerifiedCheaterVerdict(TARGET);
+      expect(second).toMatchObject({ score: 0.15, outcome: 'veryTrusted' });
+    });
+
+    it('returns null for missing or expired (> maxAgeDays) verdicts', async () => {
+      await expect(db.getVerifiedCheaterVerdict(TARGET)).resolves.toBeNull();
+
+      const oldIso = new Date(Date.now() - 40 * 86_400_000).toISOString();
+      await db.upsertVerifiedCheaterVerdict(TARGET, 0.8, oldIso);
+      await expect(db.getVerifiedCheaterVerdict(TARGET, 30)).resolves.toBeNull();
+      await expect(
+        db.getVerifiedCheaterVerdict(TARGET, 60),
+      ).resolves.toMatchObject({ score: 0.8, outcome: 'highlySuspect' });
+    });
+
+    it('no-ops/returns null cleanly when DATABASE_URL is unset', async () => {
+      const savedUrl = process.env.DATABASE_URL;
+      delete process.env.DATABASE_URL;
+      try {
+        await expect(
+          db.upsertVerifiedCheaterVerdict(TARGET, 0.5),
+        ).resolves.toBeUndefined();
+        await expect(db.getVerifiedCheaterVerdict(TARGET)).resolves.toBeNull();
+      } finally {
+        process.env.DATABASE_URL = savedUrl;
+      }
+    });
+
+    it('rejects malformed steamId or out-of-range score', async () => {
+      await expect(
+        db.upsertVerifiedCheaterVerdict('not-a-steamid', 0.5),
+      ).rejects.toThrow(/17 digits/);
+      await expect(
+        db.upsertVerifiedCheaterVerdict(TARGET, -0.5),
+      ).rejects.toThrow(/score/);
+      await expect(
+        db.getVerifiedCheaterVerdict('not-a-steamid'),
+      ).rejects.toThrow(/17 digits/);
+    });
+
+    it('reads multiple verified verdicts in one batch query (skipping expired/missing)', async () => {
+      const other = '76561198000000098';
+      const expired = '76561198000000097';
+      await db.upsertVerifiedCheaterVerdict(TARGET, 0.72);
+      await db.upsertVerifiedCheaterVerdict(other, 0.12);
+      const oldIso = new Date(Date.now() - 45 * 86_400_000).toISOString();
+      await db.upsertVerifiedCheaterVerdict(expired, 0.9, oldIso);
+
+      const map = await db.getVerifiedCheaterVerdictsBatch([
+        TARGET,
+        other,
+        expired,
+        '76561198000000096',
+        'bad-id',
+      ]);
+      expect(map.size).toBe(2);
+      expect(map.get(TARGET)).toMatchObject({
+        score: 0.72,
+        outcome: 'highlySuspect',
+      });
+      expect(map.get(other)).toMatchObject({
+        score: 0.12,
+        outcome: 'veryTrusted',
+      });
+      expect(map.has(expired)).toBe(false);
+
+      const empty = await db.getVerifiedCheaterVerdictsBatch([]);
+      expect(empty.size).toBe(0);
     });
   });
 });

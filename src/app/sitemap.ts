@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 
 import {
+  buildLobbySitemapEntries,
   buildLocaleHomeEntries,
   buildPlayerSitemapEntries,
   SITE_BASE_URL,
@@ -36,7 +37,11 @@ const SITEMAP_DB_TIMEOUT_MS = 10000;
  * revalidation window.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const staticEntries = buildLocaleHomeEntries(SITE_BASE_URL, new Date());
+  const now = new Date();
+  const staticEntries = [
+    ...buildLocaleHomeEntries(SITE_BASE_URL, now),
+    ...buildLobbySitemapEntries(SITE_BASE_URL, now),
+  ];
   try {
     const rows = await withTimeout(
       listPopularProfiles(

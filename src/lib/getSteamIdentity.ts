@@ -8,6 +8,7 @@ import { fetchPlayerSummary } from '@/lib/steamPlayerSummary';
 export interface SteamIdentity {
   nickname: string;
   avatarUrl: string;
+  avatarFullUrl?: string;
 }
 
 const AVATAR_TIMEOUT_MS = 4000;
@@ -89,6 +90,7 @@ const getSteamIdentity = cache(
         const fixture: SteamIdentity = {
           nickname: 'MockUser',
           avatarUrl: MOCK_AVATAR_URL,
+          avatarFullUrl: MOCK_AVATAR_URL,
         };
         writeCachedIdentity(steamId, fixture);
         return fixture;
@@ -124,11 +126,16 @@ const getSteamIdentity = cache(
       // here, unlike Steam chat), and stripping them would mangle clan
       // tags like `[NAVI]` for exactly the CS audience of this site.
       // Null (blank or nothing-printable) falls back to the steamId.
+      const avatarFullUrl =
+        typeof player.avatarfull === 'string' && player.avatarfull !== ''
+          ? player.avatarfull
+          : avatarUrl;
       const identity: SteamIdentity = {
         nickname:
           sanitizeSteamNickname(nickname, { stripBrackets: false }) ??
           steamId,
         avatarUrl,
+        avatarFullUrl,
       };
       writeCachedIdentity(steamId, identity);
       return identity;

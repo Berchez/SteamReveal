@@ -4,6 +4,13 @@ const withNextIntl = createNextIntlPlugin();
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  experimental: {
+    outputFileTracingIncludes: {
+      '/[locale]/player/[steamId]/opengraph-image': [
+        './src/lib/og/fonts/*.ttf',
+      ],
+    },
+  },
   images: {
     // The Vercel image optimizer answers EVERY /_next/image request with
     // HTTP 402 (Payment Required) on this deployment: image optimization is

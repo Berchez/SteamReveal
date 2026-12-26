@@ -26,9 +26,12 @@ This repository is divided into parts:
 
 - **Geographic Triangulation (General Steam):** Discovers any player's most likely location by analyzing the public location data of their closest social circle (mutual friend density).
 - **Social Graph Analysis (General Steam):** Maps the top 20 "Close Friends" based on mutual connection weight rather than just a simple friends list.
-- **AI Cheater Probability (CS Exclusive):** Calculates the likelihood of a user being a cheater using a machine learning model that analyzes profile comments sentiment, friend ban proximity, account investment, and specific **Counter-Strike** stats. A dedicated `platformBan` method additionally boosts the probability when the player has a ban on **Faceit** or **GamersClub** (anti-cheat), surfaced as a suspicion reason in the report.
+- **AI Cheater Probability (CS Exclusive):** Calculates the likelihood of a user being a cheater using a machine learning model that analyzes profile comments sentiment, friend ban proximity, account investment, and specific **Counter-Strike** stats. A dedicated `platformBan` method additionally adjusts the probability for **FACEIT** or **GamersClub** bans/activity.
+- **CS2 Lobby Scanner (`/[locale]/lobby`):** Paste the output of CS2 console `status` (`STEAM_0/1:X:Y`, `[U:1:Z]`) or up to 10 Steam links/IDs to compare bans, account age, country, and server-verified cheater verdicts side by side in a single batched lookup.
+- **Shareable Verdict Cards:** Server-verified cheater verdicts power dynamic 1200×630 OpenGraph preview cards (`opengraph-image.tsx` + `summary_large_image`) and one-click sharing directly inside `ReportBox` (Discord/WhatsApp formatted summary, client-side Canvas 2D PNG copy/download, and X/WhatsApp intents).
+- **Watch Bot & Ban Reveal:** Sign in via Steam OpenID to track who searched your profile, review your personal search history, and receive alerts when profiles you analyzed later get banned (unrevealed alerts stay prominent until clicked; revealed alerts join the chronological inbox timeline).
 - **User-Friendly Interface:** Developed with React and Framer Motion to ensure a fluid, modern, and responsive experience.
-- **Multilingual Support:** Full support for English, Portuguese, Russian, German, and Spanish via `next-intl`.
+- **Multilingual Support:** Full support for 8 languages (**English, Portuguese, Russian, German, Spanish, French, Ukrainian, and Polish**) via `next-intl`.
 
 To access it, click on the link: [SteamReveal](https://steam-reveal.vercel.app/)
 

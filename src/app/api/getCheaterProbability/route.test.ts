@@ -73,6 +73,18 @@ jest.mock('./utils/platformBanMethod', () =>
   }),
 );
 
+jest.mock('next/cache', () => ({
+  revalidatePath: jest.fn(),
+}));
+import { revalidatePath } from 'next/cache';
+const mockedRevalidatePath = jest.mocked(revalidatePath);
+
+jest.mock('../../../lib/analytics/db', () => ({
+  upsertVerifiedCheaterVerdict: jest.fn().mockResolvedValue(undefined),
+}));
+import { upsertVerifiedCheaterVerdict } from '../../../lib/analytics/db';
+const mockedUpsertVerdict = jest.mocked(upsertVerifiedCheaterVerdict);
+
 jest.mock('axios', () => ({
   post: jest.fn().mockResolvedValue({ data: { probability: 0.5 } }),
   isAxiosError: jest.fn(() => false),
@@ -554,5 +566,55 @@ describe('POST /api/getCheaterProbability — Ticket 8 request validation', () =
     expect(data.featureObject.platformActivityDiscount).toBe(0);
     expect(data.featureObject.faceitActive).toBe(false);
     expect(data.featureObject.gcActive).toBe(false);
+  });
+
+  it('persists verified verdict and revalidates player + OG image across all locales when DATABASE_URL is set', async () => {
+    const savedDbUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'libsql://demo.turso.io';
+    try {
+      const res = await POST(
+        makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+      );
+      expect(res.status).toBe(200);
+      expect(mockedUpsertVerdict).toHaveBeenCalledWith(
+        '76561198000000000',
+        0.5,
+      );
+      expect(mockedRevalidatePath).toHaveBeenCalledWith(
+        '/en/player/76561198000000000',
+      );
+      expect(mockedRevalidatePath).toHaveBeenCalledWith(
+        '/pt/player/76561198000000000/opengraph-image',
+      );
+      expect(mockedRevalidatePath).toHaveBeenCalledTimes(16);
+    } finally {
+      if (savedDbUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = savedDbUrl;
+    }
+  });
+
+  it('stays fail-open (still 200) if verdict persistence or revalidatePath throws', async () => {
+    const savedDbUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'libsql://demo.turso.io';
+    try {
+      mockedUpsertVerdict.mockRejectedValueOnce(new Error('Turso down'));
+      const res1 = await POST(
+        makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+      );
+      expect(res1.status).toBe(200);
+      expect((await res1.json()).cheaterProbability).toBe(0.5);
+
+      mockedRevalidatePath.mockImplementationOnce(() => {
+        throw new Error('No static store');
+      });
+      const res2 = await POST(
+        makeRequest({ target: 'somevanityurl', closeFriends: [] }),
+      );
+      expect(res2.status).toBe(200);
+      expect((await res2.json()).cheaterProbability).toBe(0.5);
+    } finally {
+      if (savedDbUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = savedDbUrl;
+    }
   });
 });

@@ -23,12 +23,16 @@ function CheaterReport({
   cheaterData,
   cheaterError,
   nickname,
+  steamId,
+  avatarUrl,
   onRetry,
   friendsVisibility,
 }: {
   cheaterData: CheaterDataType | undefined;
   cheaterError: boolean;
   nickname: string;
+  steamId?: string;
+  avatarUrl?: string;
   onRetry: () => void;
   /** When private/empty, the banned-friends signal is missing (warning shown). */
   friendsVisibility?: FriendsVisibility;
@@ -153,6 +157,9 @@ function CheaterReport({
               outcome !== ReportOutcomes.INNOCENT ? suspicionReasons : []
             }
             outcome={outcome as ReportOutcomeKey}
+            steamId={steamId}
+            nickname={nickname}
+            avatarUrl={avatarUrl}
           />
         </motion.div>
       )}

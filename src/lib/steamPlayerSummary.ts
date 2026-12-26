@@ -17,6 +17,7 @@ import { isSteamId64 } from './steamId';
 export interface SteamPlayerSummary {
   personaname?: unknown;
   avatarmedium?: unknown;
+  avatarfull?: unknown;
 }
 
 export const fetchPlayerSummary = async (

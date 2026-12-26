@@ -66,6 +66,7 @@ const EXPECTED_TABLES = [
   'ban_watch_targets',
   'ban_watch_subscriptions',
   'ban_watch_reveals',
+  'player_cheater_verdicts',
   'bot_heartbeat',
 ];
 

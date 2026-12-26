@@ -66,9 +66,35 @@ export const buildLocaleHomeEntries = (
 };
 
 /**
+ * Static Lobby Scanner entries (1 en URL + 8-locale hreflang alternates +
+ * x-default) so the high-intent "CS2 lobby scanner" tool is indexed alongside
+ * home pages.
+ */
+export const buildLobbySitemapEntries = (
+  baseUrl: string = SITE_BASE_URL,
+  lastModified: Date = new Date(),
+): MetadataRoute.Sitemap => {
+  const origin = trimOrigin(baseUrl);
+  const languages: Record<string, string> = {};
+  // eslint-disable-next-line no-restricted-syntax
+  for (const locale of SUPPORTED_LOCALES) {
+    languages[locale] = `${origin}/${locale}/lobby`;
+  }
+  languages['x-default'] = `${origin}/en/lobby`;
+  return [
+    {
+      url: `${origin}/en/lobby`,
+      lastModified,
+      priority: 0.9,
+      alternates: { languages },
+    },
+  ];
+};
+
+/**
  * Player entries for one shard: loc = en page, hreflang alternates for
- * every locale, lastModified = latest recorded search. Rows without a
- * usable timestamp fall out (a sitemap lastmod must be real).
+ * every locale + x-default, lastModified = latest recorded search. Rows
+ * without a usable timestamp fall out (a sitemap lastmod must be real).
  */
 export const buildPlayerSitemapEntries = (
   profiles: PopularProfile[],
@@ -81,6 +107,7 @@ export const buildPlayerSitemapEntries = (
     for (const locale of SUPPORTED_LOCALES) {
       languages[locale] = `${origin}${playerPath(locale, steamId)}`;
     }
+    languages['x-default'] = `${origin}${playerPath('en', steamId)}`;
     return languages;
   };
   const entries: MetadataRoute.Sitemap = [];

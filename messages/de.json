@@ -123,7 +123,16 @@
     "shareOnTelegram": "Auf Telegram teilen",
     "share": "Teilen",
     "shareText": "Sieh dir die öffentliche Steam-Analyse von {nickname} auf SteamReveal an",
-    "shareTextFallback": "Sieh dir diese öffentliche Steam-Analyse auf SteamReveal an"
+    "shareTextFallback": "Sieh dir diese öffentliche Steam-Analyse auf SteamReveal an",
+    "ogCheaterSubtitle": "CS2-Cheater-Risikoanalyse",
+    "ogProfileSubtitle": "Steam-OSINT • Enge Freunde • Standort • CS2-Risiko",
+    "copySummary": "Zusammenfassung kopieren",
+    "copyImage": "Bild kopieren",
+    "imageCopied": "Bild kopiert!",
+    "downloadImage": "PNG herunterladen",
+    "imageDownloaded": "PNG gespeichert!",
+    "imageError": "Bild konnte nicht erstellt werden.",
+    "shareResultLabel": "Dieses Ergebnis teilen"
   },
   "SupportMe": {
     "supportTitle": "Danke, dass du die Seite nutzt! 💖",
@@ -201,7 +210,8 @@
       "title": "Steam-Profil von {nickname} analysieren",
       "description": "Sieh dir die öffentlichen Steam-Daten, den möglichen Standort und die Freundesanalyse von {nickname} auf SteamReveal an.",
       "fallbackTitle": "SteamReveal – Steam-Profile analysieren",
-      "fallbackDescription": "SteamReveal ist ein OSINT-Tool für die Steam-Community. Analysiere Steam-Profile, entdecke echte Freunde und finde den Standort von Spielern mithilfe öffentlicher Daten."
+      "fallbackDescription": "SteamReveal ist ein OSINT-Tool für die Steam-Community. Analysiere Steam-Profile, entdecke echte Freunde und finde den Standort von Spielern mithilfe öffentlicher Daten.",
+      "descriptionWithVerdict": "Analysiere {nickname} auf SteamReveal. Verifiziertes CS2-Urteil: {verdict}. Sieh enge Freunde, wahrscheinlichen Standort und Risikosignale."
     }
   },
   "Watch": {
@@ -271,5 +281,41 @@
     "watchHistoryReconnectWaiting": "Warte auf die Annahme durch den Bot — diese Liste aktualisiert sich von selbst.",
     "watchHistoryHiddenCount": "{count} verborgene Suchen",
     "watchHistoryPausedWatchNote": "Das stellt nur deinen Verlauf wieder her — für Mitteilungen starte eine Beobachtung."
+  },
+  "Lobby": {
+    "metaTitle": "CS2 Lobby-Scanner — SteamReveal",
+    "metaDescription": "Füge die CS2-Konsolenausgabe \"status\" oder bis zu 10 Steam-Links/IDs ein, um Bans, Kontoalter und verifizierte Urteile zu vergleichen.",
+    "navLink": "Lobby-Scanner",
+    "title": "CS2 Lobby-Scanner",
+    "subtitle": "Füge die Ausgabe des CS2-Befehls \"status\" oder bis zu 10 Steam-Links/IDs ein, um die gesamte Lobby auf einmal zu prüfen.",
+    "placeholder": "Beispiel:\n# 2 1 \"Player\" [U:1:22202] 10:21 42 0 active\nhttps://steamcommunity.com/profiles/76561198000000001\nhttps://steamcommunity.com/id/customurl",
+    "scanButton": "Lobby scannen",
+    "scanning": "Scanne…",
+    "clearButton": "Leeren",
+    "copySummary": "Lobby-Zusammenfassung kopieren",
+    "copied": "Kopiert!",
+    "backHome": "← Einzelprofil-Suche",
+    "emptyError": "Füge mindestens einen gültigen Steam-Link, SteamID oder CS2-status ein.",
+    "genericError": "Diese Lobby konnte gerade nicht gescannt werden. Versuche es erneut.",
+    "truncatedNote": "Limit von 10 Spielern erreicht — {count} weitere Einträge ignoriert.",
+    "unresolvedNote": "Vanity-URLs nicht auflösbar: {items}",
+    "kpiTotal": "Spieler",
+    "kpiBans": "VAC- / Spiel-Bans",
+    "kpiVerdicts": "Gespeicherte Urteile",
+    "kpiNewAccounts": "Konten < 1 Jahr",
+    "colPlayer": "Spieler",
+    "colAge": "Kontoalter",
+    "colBans": "Steam-Bans",
+    "colVerdict": "CS2-Urteil",
+    "colAction": "Aktion",
+    "privateProfile": "Privat",
+    "ageYears": "{years}J",
+    "ageNew": "Neu (< 1J)",
+    "ageHidden": "Verborgen",
+    "banClean": "Sauber",
+    "banSummary": "{count} Ban(s) · vor {days}T",
+    "verdictNone": "Nicht geprüft",
+    "investigate": "Prüfen",
+    "summaryHeader": "🎮 SteamReveal Lobby-Scan ({count} Spieler)"
   }
 }

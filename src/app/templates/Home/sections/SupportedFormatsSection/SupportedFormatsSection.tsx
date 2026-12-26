@@ -1,8 +1,11 @@
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import Link from 'next/link';
 import React, { useEffect, useRef, useState } from 'react';
 
 function SupportedFormatsSection() {
   const translator = useTranslations('SupportedFormatsSection');
+  const lobbyTranslator = useTranslations('Lobby');
+  const locale = useLocale();
   const [copied, setCopied] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,7 +62,7 @@ function SupportedFormatsSection() {
         {translator('supportedFormats')}
       </h4>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 items-center justify-center gap-3 w-full max-w-xl lg:max-w-3xl mb-10">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 items-center justify-center gap-3 w-full max-w-xl lg:max-w-3xl mb-4">
         {supportedOptions.map((item) => (
           <button
             key={item.label}
@@ -86,6 +89,14 @@ function SupportedFormatsSection() {
           </button>
         ))}
       </div>
+      <Link
+        href={`/${locale}/lobby`}
+        data-testid="lobby-scanner-link"
+        className="mb-10 inline-flex items-center gap-2 rounded-full border border-purple-500/40 bg-purple-900/30 px-4 py-2 text-sm font-semibold text-purple-100 transition hover:border-purple-400/70 hover:bg-purple-700/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+      >
+        <span aria-hidden="true">🎮</span>
+        {lobbyTranslator('navLink')}
+      </Link>
     </div>
   );
 }

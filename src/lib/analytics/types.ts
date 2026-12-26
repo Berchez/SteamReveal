@@ -3,6 +3,7 @@
  * the Turso DAL (db.ts), the migration scripts, and the Vercel API routes
  * all share a single source of truth for the SearchRecord contract.
  */
+import type { ReportOutcomeKey } from '@/@types/cheaterReportTypes';
 import type { FriendsVisibility } from './friendsVisibility';
 
 export interface FriendRecord {
@@ -58,6 +59,20 @@ export interface FriendGcNameEntry {
 export interface CheaterProbabilityRecord {
   score: number;
   bannedFriendsCount?: number | null;
+  computedAt: string;
+}
+
+/**
+ * Server-verified public verdict stored in player_cheater_verdicts (023).
+ * Written exclusively by POST /api/getCheaterProbability — never by the
+ * unauthenticated analytics write routes.
+ */
+export interface VerifiedCheaterVerdict {
+  /** Normalized 0-1 server-computed cheater probability fraction. */
+  score: number;
+  /** Outcome band classified via classifyCheaterOutcome(score). */
+  outcome: ReportOutcomeKey;
+  /** ISO-8601 UTC timestamp when the server computed the verdict. */
   computedAt: string;
 }
 

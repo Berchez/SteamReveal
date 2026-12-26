@@ -85,6 +85,7 @@ export async function generateMetadata({
         fr: LOCALE_PATHS.fr,
         uk: LOCALE_PATHS.uk,
         pl: LOCALE_PATHS.pl,
+        'x-default': `${SITE_BASE_URL}${LOCALE_PATHS.en}`,
       },
     },
     keywords: [
@@ -179,6 +180,22 @@ export default function RootLayout({
           href="/favicon-32x32.png"
         />
         <link rel="manifest" href="/site.webmanifest" />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              '@context': 'https://schema.org',
+              '@type': 'WebSite',
+              name: 'SteamReveal',
+              url: SITE_BASE_URL,
+              potentialAction: {
+                '@type': 'SearchAction',
+                target: `${SITE_BASE_URL}/${locale}/player/{search_term_string}`,
+                'query-input': 'required name=search_term_string',
+              },
+            }).replace(/</g, '\\u003c'),
+          }}
+        />
       </head>
       <body>
         <NextIntlClientProvider messages={messages}>

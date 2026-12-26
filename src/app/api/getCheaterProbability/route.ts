@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
+import { upsertVerifiedCheaterVerdict } from '@/lib/analytics/db';
+import { SUPPORTED_LOCALES } from '@/locales';
 import axios from 'axios';
 import SteamAPI, { UserSummary } from 'steamapi';
 import getSteamApiKey from '@/lib/getSteamApiKey';
@@ -366,6 +369,36 @@ export async function POST(req: Request) {
         Number(probability) + roundedAdjustment,
       ),
     );
+
+    // Persist server-verified verdict for public OG cards & metadata.
+    // Fail-open: a Turso or cache blip must never fail the prediction response.
+    if (process.env.DATABASE_URL) {
+      let verdictSaved = false;
+      try {
+        await withTimeout(
+          upsertVerifiedCheaterVerdict(targetSteamId, boostedProbability),
+          'getCheaterProbability:verdictPersist',
+          2500,
+        );
+        verdictSaved = true;
+      } catch (persistError) {
+        logRouteError('getCheaterProbability:verdictPersist', persistError, {
+          targetSteamId,
+        });
+      }
+      if (verdictSaved) {
+        try {
+          SUPPORTED_LOCALES.forEach((loc) => {
+            revalidatePath(`/${loc}/player/${targetSteamId}`);
+            revalidatePath(`/${loc}/player/${targetSteamId}/opengraph-image`);
+          });
+        } catch (revalidateError) {
+          logRouteError('getCheaterProbability:revalidate', revalidateError, {
+            targetSteamId,
+          });
+        }
+      }
+    }
 
     return NextResponse.json(
       {

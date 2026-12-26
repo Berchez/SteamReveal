@@ -55,6 +55,7 @@ describe('RootLayout generateMetadata', () => {
       fr: LOCALE_PATHS.fr,
       uk: LOCALE_PATHS.uk,
       pl: LOCALE_PATHS.pl,
+      'x-default': `${SITE_BASE_URL}${LOCALE_PATHS.en}`,
     });
     expect(metadata.description).toBe('pt:websiteDescription');
     expect(metadata.openGraph?.description).toBe('pt:websiteDescription');

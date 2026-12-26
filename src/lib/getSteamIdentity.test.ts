@@ -66,6 +66,7 @@ describe('getSteamIdentity', () => {
     await expect(getSteamIdentity(STEAM)).resolves.toEqual({
       nickname: 'AvatarUser',
       avatarUrl: 'https://cdn.test/a.jpg',
+      avatarFullUrl: 'https://cdn.test/a.jpg',
     });
   });
 
@@ -99,6 +100,7 @@ describe('getSteamIdentity', () => {
     await expect(getSteamIdentity(STEAM)).resolves.toEqual({
       nickname: STEAM,
       avatarUrl: 'https://cdn.test/b.jpg',
+      avatarFullUrl: 'https://cdn.test/b.jpg',
     });
   });
 
@@ -118,6 +120,7 @@ describe('getSteamIdentity', () => {
     await expect(getSteamIdentity(STEAM)).resolves.toEqual({
       nickname: 'A[NAVI] s1mple',
       avatarUrl: 'https://cdn.test/c.jpg',
+      avatarFullUrl: 'https://cdn.test/c.jpg',
     });
   });
 
@@ -148,10 +151,12 @@ describe('getSteamIdentity', () => {
     await expect(getSteamIdentity(STEAM)).resolves.toEqual({
       nickname: 'AvatarUser',
       avatarUrl: 'https://cdn.test/a.jpg',
+      avatarFullUrl: 'https://cdn.test/a.jpg',
     });
     await expect(getSteamIdentity(STEAM)).resolves.toEqual({
       nickname: 'AvatarUser',
       avatarUrl: 'https://cdn.test/a.jpg',
+      avatarFullUrl: 'https://cdn.test/a.jpg',
     });
     expect(mock).toHaveBeenCalledTimes(1);
   });
@@ -167,6 +172,7 @@ describe('getSteamIdentity', () => {
       await expect(getSteamIdentity(STEAM)).resolves.toEqual({
         nickname: 'MockUser',
         avatarUrl: expect.stringMatching(/^data:image\//),
+        avatarFullUrl: expect.stringMatching(/^data:image\//),
       });
       expect(mock).not.toHaveBeenCalled();
     } finally {
