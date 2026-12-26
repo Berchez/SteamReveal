@@ -54,7 +54,10 @@ import type {
   BanAlertNotification,
   PopularProfile,
   VerifiedCheaterVerdict,
+  LobbyEnrichment,
+  LobbyTopCity,
 } from './types';
+import { SHOW_MAP_MIN_PROBABILITY } from '../locationThreshold';
 import { toSqlBool, nullableText } from './sqlHelpers';
 import {
   HISTORY_PAGE_DEFAULT_LIMIT,
@@ -3838,6 +3841,132 @@ export const getVerifiedCheaterVerdictsBatch = async (
       computedAt: String(record.computed_at),
     });
   });
+  return result;
+};
+
+/**
+ * Pure parser for a single location_guesses row used by Lobby Scanner.
+ * Accepts only finite probabilities >= SHOW_MAP_MIN_PROBABILITY and a
+ * non-empty cityName. Returns null for legacy/malformed/country-only rows.
+ */
+export const parseLobbyTopCityRow = (
+  locationRaw: unknown,
+  probabilityRaw: unknown,
+): LobbyTopCity | null => {
+  const probability = Number(probabilityRaw);
+  if (
+    !Number.isFinite(probability) ||
+    probability < SHOW_MAP_MIN_PROBABILITY ||
+    probability > 100
+  ) {
+    return null;
+  }
+  if (typeof locationRaw !== 'string' || locationRaw.trim().length === 0) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(locationRaw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const loc = parsed as Record<string, unknown>;
+  const cityName =
+    typeof loc.cityName === 'string' ? loc.cityName.trim() : '';
+  if (cityName.length === 0) return null;
+  const stateName =
+    typeof loc.stateName === 'string' && loc.stateName.trim().length > 0
+      ? loc.stateName.trim()
+      : null;
+  const countryName =
+    typeof loc.countryName === 'string' && loc.countryName.trim().length > 0
+      ? loc.countryName.trim()
+      : null;
+  return {
+    cityName,
+    stateName,
+    countryName,
+    countryCode: normalizeCountryCode(
+      typeof loc.countryCode === 'string' ? loc.countryCode : null,
+    ),
+    probability,
+  };
+};
+
+/**
+ * Batch lookup of cached GamersClub names and high-confidence top city
+ * guesses (>= SHOW_MAP_MIN_PROBABILITY) from prior searches for Lobby
+ * Scanner. Runs in one db.batch() round-trip (max 10 SteamID64s).
+ */
+export const getLobbyEnrichmentBatch = async (
+  steamIds: string[],
+): Promise<Map<string, LobbyEnrichment>> => {
+  const result = new Map<string, LobbyEnrichment>();
+  const uniqueIds = Array.from(
+    new Set(steamIds.filter((id) => isSteamId64(id))),
+  ).slice(0, 10);
+  if (uniqueIds.length === 0 || !process.env.DATABASE_URL) return result;
+
+  const db = await getClient();
+  const placeholders = uniqueIds.map(() => '?').join(', ');
+  const [gcRows, cityRows] = await withSchemaHint(
+    db.batch([
+      {
+        sql: `SELECT p.steam_id, p.gc_name
+              FROM profiles p
+              JOIN searches s ON s.id = p.search_id
+              WHERE p.steam_id IN (${placeholders})
+                AND p.gc_name IS NOT NULL
+                AND TRIM(p.gc_name) != ''
+              ORDER BY s.searched_at DESC, s.id DESC`,
+        args: uniqueIds,
+      },
+      {
+        sql: `SELECT p.steam_id, lg.location, lg.probability
+              FROM location_guesses lg
+              JOIN profiles p ON p.search_id = lg.search_id
+              JOIN searches s ON s.id = p.search_id
+              WHERE p.steam_id IN (${placeholders})
+                AND lg.probability >= ?
+              ORDER BY s.searched_at DESC, s.id DESC, lg.probability DESC`,
+        args: [...uniqueIds, SHOW_MAP_MIN_PROBABILITY],
+      },
+    ]),
+  );
+
+  const ensureEntry = (steamId: string): LobbyEnrichment => {
+    let entry = result.get(steamId);
+    if (!entry) {
+      entry = { gcName: null, topCity: null };
+      result.set(steamId, entry);
+    }
+    return entry;
+  };
+
+  (gcRows?.rows ?? []).forEach((raw) => {
+    const row = raw as Record<string, unknown>;
+    const steamId = String(row.steam_id);
+    const gcName =
+      typeof row.gc_name === 'string' ? row.gc_name.trim() : '';
+    if (!gcName) return;
+    const entry = ensureEntry(steamId);
+    if (entry.gcName === null) {
+      entry.gcName = gcName;
+    }
+  });
+
+  (cityRows?.rows ?? []).forEach((raw) => {
+    const row = raw as Record<string, unknown>;
+    const steamId = String(row.steam_id);
+    const entry = ensureEntry(steamId);
+    if (entry.topCity !== null) return;
+    const topCity = parseLobbyTopCityRow(row.location, row.probability);
+    if (topCity) {
+      entry.topCity = topCity;
+    }
+  });
+
   return result;
 };
 

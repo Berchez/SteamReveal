@@ -1,6 +1,10 @@
 import { locationDataIWant } from '@/@types/locationDataIWant';
 import { useTranslations } from 'next-intl';
 import React from 'react';
+import {
+  SHOW_MAP_MIN_COUNT,
+  SHOW_MAP_MIN_PROBABILITY,
+} from '@/lib/locationThreshold';
 import LocationMap from './LocationMap';
 
 export type ProvidedLocation = {
@@ -73,7 +77,9 @@ function LocationCard({
 
   const topLocation = visibleLocations[0];
   const showMap =
-    topLocation && topLocation.probability >= 60 && topLocation.count >= 30;
+    topLocation &&
+    topLocation.probability >= SHOW_MAP_MIN_PROBABILITY &&
+    topLocation.count >= SHOW_MAP_MIN_COUNT;
 
   const mapQuery = topLocation
     ? `${topLocation.location.cityName || ''}, ${

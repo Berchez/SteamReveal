@@ -322,6 +322,11 @@
     "valveStatusError": "A Valve removeu os SteamIDs do comando \"status\" nos servidores oficiais do CS2 (apenas servidores comunitários ainda exibem). Para partidas oficiais, abra Jogadores Recentes da Steam, dê Ctrl+A → Ctrl+C e cole aqui — ou cole o link da sala FACEIT.",
     "faceitNotFoundError": "Não foi possível carregar os jogadores dessa sala FACEIT. Verifique o link e tente novamente.",
     "pastedFromHtmlNote": "{count} link(s) de jogadores extraídos da página colada — clique em Analisar lobby.",
-    "faceitLevelBadge": "FACEIT Nvl {level}"
+    "faceitLevelBadge": "FACEIT Nvl {level}",
+    "colGcName": "Nome GC",
+    "colCity": "Cidade provável",
+    "gcNameNone": "—",
+    "cityNone": "—",
+    "cityProbability": "{probability}%"
   }
 }

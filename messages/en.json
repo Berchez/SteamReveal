@@ -322,6 +322,11 @@
     "valveStatusError": "Valve removed player SteamIDs from the CS2 \"status\" command on official servers (only community servers still show them). Instead, open Steam Recent Players, press Ctrl+A → Ctrl+C, and paste here — or paste a FACEIT room link.",
     "faceitNotFoundError": "Could not load players from that FACEIT room URL. Check the link and try again.",
     "pastedFromHtmlNote": "{count} player link(s) extracted from the pasted page — click Scan lobby.",
-    "faceitLevelBadge": "FACEIT Lvl {level}"
+    "faceitLevelBadge": "FACEIT Lvl {level}",
+    "colGcName": "GC Name",
+    "colCity": "Likely city",
+    "gcNameNone": "—",
+    "cityNone": "—",
+    "cityProbability": "{probability}%"
   }
 }

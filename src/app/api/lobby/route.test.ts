@@ -3,11 +3,14 @@
  */
 
 const mockGetVerifiedCheaterVerdictsBatch = jest.fn();
+const mockGetLobbyEnrichmentBatch = jest.fn();
 const mockGetSteamApiKey = jest.fn();
 
 jest.mock('@/lib/analytics/db', () => ({
   getVerifiedCheaterVerdictsBatch: (...args: unknown[]) =>
     mockGetVerifiedCheaterVerdictsBatch(...args),
+  getLobbyEnrichmentBatch: (...args: unknown[]) =>
+    mockGetLobbyEnrichmentBatch(...args),
 }));
 
 jest.mock('@/lib/getSteamApiKey', () => ({
@@ -40,6 +43,7 @@ describe('POST /api/lobby', () => {
     jest.clearAllMocks();
     mockGetSteamApiKey.mockReturnValue('fake-key');
     mockGetVerifiedCheaterVerdictsBatch.mockResolvedValue(new Map());
+    mockGetLobbyEnrichmentBatch.mockResolvedValue(new Map());
   });
 
   afterAll(() => {
@@ -146,6 +150,23 @@ describe('POST /api/lobby', () => {
         ],
       ]),
     );
+    mockGetLobbyEnrichmentBatch.mockResolvedValue(
+      new Map([
+        [
+          ID_VANITY,
+          {
+            gcName: 'Vanity GC Name',
+            topCity: {
+              cityName: 'São Paulo',
+              stateName: 'São Paulo',
+              countryName: 'Brazil',
+              countryCode: 'BR',
+              probability: 74.5,
+            },
+          },
+        ],
+      ]),
+    );
 
     const res = await POST(
       makeReq({
@@ -172,6 +193,12 @@ describe('POST /api/lobby', () => {
     expect(body.players[1]).toMatchObject({
       steamId: ID_VANITY,
       verdict: { outcome: 'highlySuspect' },
+      gcName: 'Vanity GC Name',
+      topCity: {
+        cityName: 'São Paulo',
+        countryCode: 'BR',
+        probability: 74.5,
+      },
     });
     // Exactly 1 summary call + 1 bans call for the entire lobby.
     const calls = (global.fetch as jest.Mock).mock.calls.map((c) => String(c[0]));

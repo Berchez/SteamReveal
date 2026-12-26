@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiError';
-import { getVerifiedCheaterVerdictsBatch } from '@/lib/analytics/db';
-import type { VerifiedCheaterVerdict } from '@/lib/analytics/types';
+import {
+  getLobbyEnrichmentBatch,
+  getVerifiedCheaterVerdictsBatch,
+} from '@/lib/analytics/db';
+import type {
+  LobbyEnrichment,
+  LobbyTopCity,
+  VerifiedCheaterVerdict,
+} from '@/lib/analytics/types';
 import { normalizeCountryCode } from '@/lib/countryFlag';
 import getSteamApiKey from '@/lib/getSteamApiKey';
 import logRouteError from '@/lib/logRouteError';
@@ -62,6 +69,8 @@ export interface LobbyPlayerResult {
   daysSinceLastBan: number;
   economyBan: string | null;
   verdict: VerifiedCheaterVerdict | null;
+  gcName: string | null;
+  topCity: LobbyTopCity | null;
   faceitLevel: number | null;
   teamName: string | null;
 }
@@ -303,7 +312,7 @@ export async function POST(req: Request) {
     }
 
     const idsParam = resolvedIds.join(',');
-    const [summaryRes, bansRes, verdictsMap] = await Promise.all([
+    const [summaryRes, bansRes, verdictsMap, enrichmentMap] = await Promise.all([
       withTimeout(
         fetch(
           `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?key=${encodeURIComponent(apiKey)}&steamids=${idsParam}`,
@@ -325,6 +334,11 @@ export async function POST(req: Request) {
         'lobby:verdictsBatch',
         VERDICTS_TIMEOUT_MS,
       ).catch(() => new Map<string, VerifiedCheaterVerdict>()),
+      withTimeout(
+        getLobbyEnrichmentBatch(resolvedIds),
+        'lobby:enrichmentBatch',
+        VERDICTS_TIMEOUT_MS,
+      ).catch(() => new Map<string, LobbyEnrichment>()),
     ]);
 
     if (!summaryRes.ok || !bansRes.ok) {
@@ -384,6 +398,7 @@ export async function POST(req: Request) {
             : null;
 
         const faceitMeta = faceitMetaBySteamId.get(steamId);
+        const enrichment = enrichmentMap.get(steamId);
         return {
           steamId,
           nickname:
@@ -403,6 +418,8 @@ export async function POST(req: Request) {
           daysSinceLastBan,
           economyBan,
           verdict: verdictsMap.get(steamId) ?? null,
+          gcName: enrichment?.gcName ?? null,
+          topCity: enrichment?.topCity ?? null,
           faceitLevel: faceitMeta?.faceitLevel ?? null,
           teamName: faceitMeta?.teamName ?? null,
         };

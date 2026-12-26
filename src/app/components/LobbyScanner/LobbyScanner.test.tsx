@@ -4,6 +4,7 @@ import '@testing-library/jest-dom';
 import LobbyScanner from './LobbyScanner';
 
 const mockCopyTextToClipboard = jest.fn();
+const mockUseGamersClubName = jest.fn();
 
 jest.mock('next-intl', () => ({
   useLocale: () => 'en',
@@ -15,6 +16,11 @@ jest.mock('@/app/components/ShareBar/shareLinks', () => ({
   copyTextToClipboard: (...args: unknown[]) => mockCopyTextToClipboard(...args),
 }));
 
+jest.mock('@/app/components/UserQuickLinks/useGamersClubName', () => ({
+  __esModule: true,
+  default: (...args: unknown[]) => mockUseGamersClubName(...args),
+}));
+
 const globalFetch = jest.fn();
 
 describe('LobbyScanner', () => {
@@ -23,6 +29,12 @@ describe('LobbyScanner', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCopyTextToClipboard.mockResolvedValue(true);
+    mockUseGamersClubName.mockReturnValue({
+      name: null,
+      isLoading: false,
+      error: null,
+      unavailable: false,
+    });
     global.fetch = globalFetch as unknown as typeof fetch;
   });
 
@@ -226,5 +238,103 @@ describe('LobbyScanner', () => {
 
     expect(screen.getByText('faceitLevelBadge:{"level":10}')).toBeInTheDocument();
     expect(screen.getByText('team_alpha')).toBeInTheDocument();
+  });
+
+  it('displays cached GC name, high-confidence top city, live GC fallback, and verdict percentage', async () => {
+    mockUseGamersClubName.mockImplementation(
+      (steamId: string, opts?: { enabled?: boolean }) => {
+        if (steamId === '76561198000000021' && opts?.enabled) {
+          return {
+            name: 'Live GC Player',
+            isLoading: false,
+            error: null,
+            unavailable: false,
+          };
+        }
+        return {
+          name: null,
+          isLoading: false,
+          error: null,
+          unavailable: false,
+        };
+      },
+    );
+
+    globalFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        players: [
+          {
+            steamId: '76561198000000020',
+            nickname: 'CachedGuy',
+            avatarUrl: null,
+            countryCode: 'BR',
+            accountCreatedAt: '2016-01-01T00:00:00.000Z',
+            accountAgeYears: 10,
+            isPublic: true,
+            vacBanned: false,
+            vacBans: 0,
+            gameBans: 0,
+            daysSinceLastBan: 0,
+            economyBan: null,
+            verdict: {
+              score: 0.64,
+              outcome: 'suspect',
+              computedAt: '2026-12-26T00:00:00.000Z',
+            },
+            gcName: 'Cached Real Name',
+            topCity: {
+              cityName: 'São Paulo',
+              stateName: 'São Paulo',
+              countryName: 'Brazil',
+              countryCode: 'BR',
+              probability: 78.4,
+            },
+          },
+          {
+            steamId: '76561198000000021',
+            nickname: 'LiveGuy',
+            avatarUrl: null,
+            countryCode: 'BR',
+            accountCreatedAt: '2020-01-01T00:00:00.000Z',
+            accountAgeYears: 6,
+            isPublic: true,
+            vacBanned: false,
+            vacBans: 0,
+            gameBans: 0,
+            daysSinceLastBan: 0,
+            economyBan: null,
+            verdict: null,
+            gcName: null,
+            topCity: null,
+          },
+        ],
+        unresolved: [],
+        truncatedCount: 0,
+      }),
+    });
+
+    render(<LobbyScanner />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: '76561198000000020\n76561198000000021' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'scanButton' }));
+    });
+
+    expect(screen.getByText('Cached Real Name')).toBeInTheDocument();
+    expect(screen.getByText('Live GC Player')).toBeInTheDocument();
+    expect(screen.getByText('São Paulo')).toBeInTheDocument();
+    expect(screen.getByText('cityProbability:{"probability":78}')).toBeInTheDocument();
+    expect(screen.getByText('suspectTitle')).toBeInTheDocument();
+    expect(screen.getByText('64%')).toBeInTheDocument();
+
+    // Cached row must NOT trigger a redundant live GC scrape.
+    expect(mockUseGamersClubName).toHaveBeenCalledWith('76561198000000020', {
+      enabled: false,
+    });
+    expect(mockUseGamersClubName).toHaveBeenCalledWith('76561198000000021', {
+      enabled: true,
+    });
   });
 });

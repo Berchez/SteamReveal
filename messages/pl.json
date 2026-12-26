@@ -322,6 +322,11 @@
     "valveStatusError": "Valve usunęło SteamID z komendy „status” na oficjalnych serwerach CS2 (działają tylko serwery społeczności). Otwórz Ostatnich graczy Steam, naciśnij Ctrl+A → Ctrl+C i wklej tutaj — albo wklej link pokoju FACEIT.",
     "faceitNotFoundError": "Nie udało się wczytać graczy z tego pokoju FACEIT. Sprawdź link i spróbuj ponownie.",
     "pastedFromHtmlNote": "Wykryto {count} link(ów) graczy ze wklejonej strony — kliknij Skanuj lobby.",
-    "faceitLevelBadge": "FACEIT Poz. {level}"
+    "faceitLevelBadge": "FACEIT Poz. {level}",
+    "colGcName": "Nazwa GC",
+    "colCity": "Prawdopodobne miasto",
+    "gcNameNone": "—",
+    "cityNone": "—",
+    "cityProbability": "{probability}%"
   }
 }

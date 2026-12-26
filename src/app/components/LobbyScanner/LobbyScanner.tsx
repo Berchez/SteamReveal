@@ -11,7 +11,11 @@ import {
   OUTCOME_TITLE_KEYS,
 } from '@/lib/cheaterShareMeta';
 import { countryDisplayName } from '@/lib/countryFlag';
-import type { VerifiedCheaterVerdict } from '@/lib/analytics/types';
+import type {
+  LobbyTopCity,
+  VerifiedCheaterVerdict,
+} from '@/lib/analytics/types';
+import useGamersClubName from '@/app/components/UserQuickLinks/useGamersClubName';
 import {
   extractFaceitMatchId,
   extractSteamUrlsFromHtml,
@@ -34,8 +38,38 @@ interface LobbyPlayerRow {
   daysSinceLastBan: number;
   economyBan: string | null;
   verdict: VerifiedCheaterVerdict | null;
+  gcName?: string | null;
+  topCity?: LobbyTopCity | null;
   faceitLevel?: number | null;
   teamName?: string | null;
+}
+
+function LobbyGcNameCell({
+  steamId,
+  cachedGcName,
+  emptyLabel,
+}: {
+  steamId: string;
+  cachedGcName: string | null | undefined;
+  emptyLabel: string;
+}) {
+  const { name, isLoading } = useGamersClubName(steamId, {
+    enabled: !cachedGcName,
+  });
+  const displayName = cachedGcName || name;
+  if (displayName) {
+    return (
+      <span className="max-w-[160px] truncate text-xs font-medium text-purple-200" title={displayName}>
+        {displayName}
+      </span>
+    );
+  }
+  if (isLoading) {
+    return (
+      <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-purple-900/50" />
+    );
+  }
+  return <span className="text-xs text-gray-500">{emptyLabel}</span>;
 }
 
 interface LobbyResponse {
@@ -145,10 +179,14 @@ export default function LobbyScanner() {
         typeof p.faceitLevel === 'number'
           ? ` | ${t('faceitLevelBadge', { level: p.faceitLevel })}`
           : '';
-      const verdictLabel = p.verdict
-        ? ` | ${tCheater(OUTCOME_TITLE_KEYS[p.verdict.outcome])}`
+      const gcLabel = p.gcName ? ` | GC: ${p.gcName}` : '';
+      const cityLabel = p.topCity
+        ? ` | ${p.topCity.cityName} (${Math.round(p.topCity.probability)}%)`
         : '';
-      return `• ${p.nickname} (${p.steamId}) — ${banLabel}${faceitLabel}${verdictLabel}`;
+      const verdictLabel = p.verdict
+        ? ` | ${tCheater(OUTCOME_TITLE_KEYS[p.verdict.outcome])} (${Math.round(p.verdict.score * 100)}%)`
+        : '';
+      return `• ${p.nickname} (${p.steamId}) — ${banLabel}${gcLabel}${cityLabel}${faceitLabel}${verdictLabel}`;
     });
     const text = `${t('summaryHeader', { count: result.players.length })}\n${lines.join('\n')}\n\n${origin}/${locale}/lobby`;
     const ok = await copyTextToClipboard(text);
@@ -295,10 +333,12 @@ export default function LobbyScanner() {
 
           {/* Comparison table */}
           <div className="overflow-x-auto rounded-2xl border border-purple-500/30 bg-[#171226]/90 shadow-xl">
-            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[920px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-white/10 text-xs uppercase tracking-wide text-gray-400">
                   <th className="px-4 py-3">{t('colPlayer')}</th>
+                  <th className="px-4 py-3">{t('colGcName')}</th>
+                  <th className="px-4 py-3">{t('colCity')}</th>
                   <th className="px-4 py-3">{t('colAge')}</th>
                   <th className="px-4 py-3">{t('colBans')}</th>
                   <th className="px-4 py-3">{t('colVerdict')}</th>
@@ -372,6 +412,42 @@ export default function LobbyScanner() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
+                        <LobbyGcNameCell
+                          steamId={p.steamId}
+                          cachedGcName={p.gcName}
+                          emptyLabel={t('gcNameNone')}
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        {p.topCity ? (
+                          <div className="flex items-center gap-1.5 text-xs text-gray-200">
+                            {p.topCity.countryCode && (
+                              <CountryFlag
+                                code={p.topCity.countryCode}
+                                label={
+                                  countryDisplayName(
+                                    p.topCity.countryCode,
+                                    locale,
+                                  ) || p.topCity.countryCode
+                                }
+                              />
+                            )}
+                            <span className="truncate">
+                              {p.topCity.cityName}
+                            </span>
+                            <span className="shrink-0 rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                              {t('cityProbability', {
+                                probability: Math.round(p.topCity.probability),
+                              })}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-gray-500">
+                            {t('cityNone')}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         {p.accountAgeYears === null && (
                           <span className="text-gray-500">{t('ageHidden')}</span>
                         )}
@@ -405,13 +481,18 @@ export default function LobbyScanner() {
                       <td className="px-4 py-3">
                         {p.verdict && palette ? (
                           <span
-                            className="rounded-full px-2.5 py-1 text-xs font-semibold"
+                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
                             style={{
                               backgroundColor: palette.badgeBg,
                               color: palette.badgeText,
                             }}
                           >
-                            {tCheater(OUTCOME_TITLE_KEYS[p.verdict.outcome])}
+                            <span>
+                              {tCheater(OUTCOME_TITLE_KEYS[p.verdict.outcome])}
+                            </span>
+                            <span className="opacity-80">
+                              {Math.round(p.verdict.score * 100)}%
+                            </span>
                           </span>
                         ) : (
                           <span className="text-xs text-gray-500">

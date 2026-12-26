@@ -322,6 +322,11 @@
     "valveStatusError": "Valve убрала SteamID из команды \"status\" на официальных серверах CS2 (они остались только на серверах сообщества). Откройте «Недавние игроки» Steam, нажмите Ctrl+A → Ctrl+C и вставьте сюда — или вставьте ссылку на матч FACEIT.",
     "faceitNotFoundError": "Не удалось загрузить игроков этой комнаты FACEIT. Проверьте ссылку и попробуйте снова.",
     "pastedFromHtmlNote": "Извлечено {count} ссылок игроков со страницы — нажмите «Проверить лобби».",
-    "faceitLevelBadge": "FACEIT ур. {level}"
+    "faceitLevelBadge": "FACEIT ур. {level}",
+    "colGcName": "Имя GC",
+    "colCity": "Вероятный город",
+    "gcNameNone": "—",
+    "cityNone": "—",
+    "cityProbability": "{probability}%"
   }
 }

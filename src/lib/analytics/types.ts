@@ -76,6 +76,20 @@ export interface VerifiedCheaterVerdict {
   computedAt: string;
 }
 
+export interface LobbyTopCity {
+  cityName: string;
+  stateName: string | null;
+  countryName: string | null;
+  countryCode: string | null;
+  /** Triangulation probability on the 0-100 scale (>= SHOW_MAP_MIN_PROBABILITY). */
+  probability: number;
+}
+
+export interface LobbyEnrichment {
+  gcName: string | null;
+  topCity: LobbyTopCity | null;
+}
+
 export interface GameSnapshotEntry {
   name: string;
   playtimeHours: number;
