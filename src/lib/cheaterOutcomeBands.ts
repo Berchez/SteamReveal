@@ -1,4 +1,4 @@
-import { ReportOutcomes, ReportOutcomeKey } from '@/@types/cheaterReportTypes';
+import { ReportOutcomes, ReportOutcomeKey } from '../@types/cheaterReportTypes';
 
 /**
  * Single source of truth for the cheater-report outcome bands.
