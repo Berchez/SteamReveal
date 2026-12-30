@@ -53,6 +53,22 @@ describe('isBotOnline', () => {
     await expect(isBotOnline()).resolves.toBe(false);
   });
 
+  it('returns true in DEV_TEST_MODE mock mode without querying Turso', async () => {
+    const origDevTestMode = process.env.DEV_TEST_MODE;
+    const origVercelEnv = process.env.VERCEL_ENV;
+    process.env.DEV_TEST_MODE = '1';
+    delete process.env.VERCEL_ENV;
+    try {
+      await expect(isBotOnline()).resolves.toBe(true);
+      expect(getBotHeartbeatMock).not.toHaveBeenCalled();
+    } finally {
+      if (origDevTestMode === undefined) delete process.env.DEV_TEST_MODE;
+      else process.env.DEV_TEST_MODE = origDevTestMode;
+      if (origVercelEnv === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = origVercelEnv;
+    }
+  });
+
   it('reports ONLINE on a fresh disconnected beat still inside the window (transient reconnect never hides the button)', async () => {
     getBotHeartbeatMock.mockResolvedValue(
       beat(

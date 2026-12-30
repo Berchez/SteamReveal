@@ -69,6 +69,17 @@ export const clearBotLivenessMemo = (): void => {
 };
 
 export const isBotOnline = async (): Promise<boolean> => {
+  // Dev/test mock mode (Playwright runs with DEV_TEST_MODE=1): keep E2E
+  // hermetic so a locally stopped Watch Bot / stale Turso heartbeat never
+  // hides the navbar Sign in button during mocked tests. Never active when
+  // NODE_ENV=production or on Vercel (guarded by isMockModeEnabled).
+  if (process.env.DEV_TEST_MODE === '1') {
+    const { isMockModeEnabled } = await import('@/mocks/devFixtures');
+    if (isMockModeEnabled()) {
+      return true;
+    }
+  }
+
   const now = Date.now();
   if (memo !== null && now - memo.at < BOT_LIVENESS_MEMO_MS) {
     return memo.value;
