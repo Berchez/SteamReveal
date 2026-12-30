@@ -39,24 +39,27 @@ interface LobbyPlayerRow {
   economyBan: string | null;
   verdict: VerifiedCheaterVerdict | null;
   gcName?: string | null;
+  realName?: string | null;
   topCity?: LobbyTopCity | null;
   faceitLevel?: number | null;
   teamName?: string | null;
 }
 
-function LobbyGcNameCell({
+function LobbyRealNameCell({
   steamId,
   cachedGcName,
+  steamRealName,
   emptyLabel,
 }: {
   steamId: string;
   cachedGcName: string | null | undefined;
+  steamRealName: string | null | undefined;
   emptyLabel: string;
 }) {
   const { name, isLoading } = useGamersClubName(steamId, {
     enabled: !cachedGcName,
   });
-  const displayName = cachedGcName || name;
+  const displayName = cachedGcName || name || steamRealName;
   if (displayName) {
     return (
       <span className="max-w-[160px] truncate text-xs font-medium text-purple-200" title={displayName}>
@@ -179,14 +182,15 @@ export default function LobbyScanner() {
         typeof p.faceitLevel === 'number'
           ? ` | ${t('faceitLevelBadge', { level: p.faceitLevel })}`
           : '';
-      const gcLabel = p.gcName ? ` | GC: ${p.gcName}` : '';
+      const resolvedRealName = p.gcName || p.realName;
+      const realNameLabel = resolvedRealName ? ` | ${resolvedRealName}` : '';
       const cityLabel = p.topCity
         ? ` | ${p.topCity.cityName} (${Math.round(p.topCity.probability)}%)`
         : '';
       const verdictLabel = p.verdict
         ? ` | ${tCheater(OUTCOME_TITLE_KEYS[p.verdict.outcome])} (${Math.round(p.verdict.score * 100)}%)`
         : '';
-      return `• ${p.nickname} (${p.steamId}) — ${banLabel}${gcLabel}${cityLabel}${faceitLabel}${verdictLabel}`;
+      return `• ${p.nickname} (${p.steamId}) — ${banLabel}${realNameLabel}${cityLabel}${faceitLabel}${verdictLabel}`;
     });
     const text = `${t('summaryHeader', { count: result.players.length })}\n${lines.join('\n')}\n\n${origin}/${locale}/lobby`;
     const ok = await copyTextToClipboard(text);
@@ -412,9 +416,10 @@ export default function LobbyScanner() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <LobbyGcNameCell
+                        <LobbyRealNameCell
                           steamId={p.steamId}
                           cachedGcName={p.gcName}
+                          steamRealName={p.realName}
                           emptyLabel={t('gcNameNone')}
                         />
                       </td>

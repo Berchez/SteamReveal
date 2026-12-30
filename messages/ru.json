@@ -323,7 +323,7 @@
     "faceitNotFoundError": "Не удалось загрузить игроков этой комнаты FACEIT. Проверьте ссылку и попробуйте снова.",
     "pastedFromHtmlNote": "Извлечено {count} ссылок игроков со страницы — нажмите «Проверить лобби».",
     "faceitLevelBadge": "FACEIT ур. {level}",
-    "colGcName": "Имя GC",
+    "colGcName": "Настоящее имя",
     "colCity": "Вероятный город",
     "gcNameNone": "—",
     "cityNone": "—",

@@ -323,7 +323,7 @@
     "faceitNotFoundError": "No se pudieron cargar los jugadores de esa sala FACEIT. Revisa el enlace e inténtalo de nuevo.",
     "pastedFromHtmlNote": "{count} enlace(s) de jugadores extraídos de la página pegada — pulsa Escanear lobby.",
     "faceitLevelBadge": "FACEIT Nvl {level}",
-    "colGcName": "Nombre GC",
+    "colGcName": "Nombre real",
     "colCity": "Ciudad probable",
     "gcNameNone": "—",
     "cityNone": "—",

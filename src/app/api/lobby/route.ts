@@ -10,6 +10,7 @@ import type {
   VerifiedCheaterVerdict,
 } from '@/lib/analytics/types';
 import { normalizeCountryCode } from '@/lib/countryFlag';
+import { getLocationDetails } from '@/app/templates/Home/hooks/search/homeUtils';
 import getSteamApiKey from '@/lib/getSteamApiKey';
 import logRouteError from '@/lib/logRouteError';
 import {
@@ -39,10 +40,13 @@ const VERDICTS_TIMEOUT_MS = 2500;
 interface RawSteamSummary {
   steamid?: string;
   personaname?: string;
+  realname?: string;
   avatarmedium?: string;
   avatarfull?: string;
   communityvisibilitystate?: number;
   loccountrycode?: string;
+  locstatecode?: string;
+  loccityid?: number | string;
   timecreated?: number;
 }
 
@@ -70,6 +74,7 @@ export interface LobbyPlayerResult {
   economyBan: string | null;
   verdict: VerifiedCheaterVerdict | null;
   gcName: string | null;
+  realName: string | null;
   topCity: LobbyTopCity | null;
   faceitLevel: number | null;
   teamName: string | null;
@@ -161,6 +166,32 @@ function sortPriority(player: LobbyPlayerResult): number {
     return 250;
   }
   return verdictRank >= 0 ? verdictRank : -1;
+}
+
+async function resolveSelfDeclaredCity(
+  summary: RawSteamSummary,
+): Promise<LobbyTopCity | null> {
+  const countryCode = normalizeCountryCode(summary.loccountrycode);
+  const stateCode =
+    typeof summary.locstatecode === 'string' && summary.locstatecode.trim()
+      ? summary.locstatecode.trim()
+      : undefined;
+  const cityId =
+    summary.loccityid !== undefined && summary.loccityid !== null
+      ? String(summary.loccityid).trim()
+      : undefined;
+  if (!countryCode || !stateCode || !cityId) return null;
+
+  const details = await getLocationDetails(countryCode, stateCode, cityId);
+  if (!details.city?.name) return null;
+
+  return {
+    cityName: details.city.name,
+    stateName: details.state?.name ?? null,
+    countryName: details.country?.name ?? null,
+    countryCode: normalizeCountryCode(details.country?.code ?? countryCode),
+    probability: 100,
+  };
 }
 
 async function resolveVanityUrl(
@@ -367,63 +398,70 @@ export async function POST(req: Request) {
     });
 
     const nowMs = Date.now();
-    const players: LobbyPlayerResult[] = resolvedIds
-      .filter((id) => summaryMap.has(id))
-      .map((steamId) => {
-        const s = summaryMap.get(steamId)!;
-        const b = banMap.get(steamId);
-        const createdSec =
-          typeof s.timecreated === 'number' && Number.isFinite(s.timecreated)
-            ? s.timecreated
+    const players: LobbyPlayerResult[] = await Promise.all(
+      resolvedIds
+        .filter((id) => summaryMap.has(id))
+        .map(async (steamId) => {
+          const s = summaryMap.get(steamId)!;
+          const b = banMap.get(steamId);
+          const createdSec =
+            typeof s.timecreated === 'number' && Number.isFinite(s.timecreated)
+              ? s.timecreated
+              : null;
+          const accountCreatedAt = createdSec
+            ? new Date(createdSec * 1000).toISOString()
             : null;
-        const accountCreatedAt = createdSec
-          ? new Date(createdSec * 1000).toISOString()
-          : null;
-        const accountAgeYears = createdSec
-          ? Math.max(
-              0,
-              Math.floor(((nowMs - createdSec * 1000) / (365.25 * 86_400_000)) * 10) /
-                10,
-            )
-          : null;
-        const vacBans =
-          typeof b?.NumberOfVACBans === 'number' ? b.NumberOfVACBans : 0;
-        const gameBans =
-          typeof b?.NumberOfGameBans === 'number' ? b.NumberOfGameBans : 0;
-        const daysSinceLastBan =
-          typeof b?.DaysSinceLastBan === 'number' ? b.DaysSinceLastBan : 0;
-        const economyBan =
-          typeof b?.EconomyBan === 'string' && b.EconomyBan !== 'none'
-            ? b.EconomyBan
+          const accountAgeYears = createdSec
+            ? Math.max(
+                0,
+                Math.floor(((nowMs - createdSec * 1000) / (365.25 * 86_400_000)) * 10) /
+                  10,
+              )
             : null;
+          const vacBans =
+            typeof b?.NumberOfVACBans === 'number' ? b.NumberOfVACBans : 0;
+          const gameBans =
+            typeof b?.NumberOfGameBans === 'number' ? b.NumberOfGameBans : 0;
+          const daysSinceLastBan =
+            typeof b?.DaysSinceLastBan === 'number' ? b.DaysSinceLastBan : 0;
+          const economyBan =
+            typeof b?.EconomyBan === 'string' && b.EconomyBan !== 'none'
+              ? b.EconomyBan
+              : null;
 
-        const faceitMeta = faceitMetaBySteamId.get(steamId);
-        const enrichment = enrichmentMap.get(steamId);
-        return {
-          steamId,
-          nickname:
-            sanitizeSteamNickname(s.personaname, { stripBrackets: false }) ??
+          const faceitMeta = faceitMetaBySteamId.get(steamId);
+          const enrichment = enrichmentMap.get(steamId);
+          const topCity =
+            enrichment?.topCity ?? (await resolveSelfDeclaredCity(s));
+          return {
             steamId,
-          avatarUrl:
-            typeof s.avatarmedium === 'string' && s.avatarmedium.length > 0
-              ? s.avatarmedium
-              : null,
-          countryCode: normalizeCountryCode(s.loccountrycode),
-          accountCreatedAt,
-          accountAgeYears,
-          isPublic: s.communityvisibilitystate === 3,
-          vacBanned: b?.VACBanned === true || vacBans > 0,
-          vacBans,
-          gameBans,
-          daysSinceLastBan,
-          economyBan,
-          verdict: verdictsMap.get(steamId) ?? null,
-          gcName: enrichment?.gcName ?? null,
-          topCity: enrichment?.topCity ?? null,
-          faceitLevel: faceitMeta?.faceitLevel ?? null,
-          teamName: faceitMeta?.teamName ?? null,
-        };
-      });
+            nickname:
+              sanitizeSteamNickname(s.personaname, { stripBrackets: false }) ??
+              steamId,
+            avatarUrl:
+              typeof s.avatarmedium === 'string' && s.avatarmedium.length > 0
+                ? s.avatarmedium
+                : null,
+            countryCode: normalizeCountryCode(s.loccountrycode),
+            accountCreatedAt,
+            accountAgeYears,
+            isPublic: s.communityvisibilitystate === 3,
+            vacBanned: b?.VACBanned === true || vacBans > 0,
+            vacBans,
+            gameBans,
+            daysSinceLastBan,
+            economyBan,
+            verdict: verdictsMap.get(steamId) ?? null,
+            gcName: enrichment?.gcName ?? null,
+            realName: sanitizeSteamNickname(s.realname, {
+              stripBrackets: false,
+            }),
+            topCity,
+            faceitLevel: faceitMeta?.faceitLevel ?? null,
+            teamName: faceitMeta?.teamName ?? null,
+          };
+        }),
+    );
 
     players.sort((a, b) => {
       const diff = sortPriority(b) - sortPriority(a);

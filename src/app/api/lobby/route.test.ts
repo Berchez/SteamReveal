@@ -79,9 +79,12 @@ describe('POST /api/lobby', () => {
                 {
                   steamid: ID_CLEAN,
                   personaname: 'CleanGuy',
+                  realname: 'Magrinho Real',
                   avatarmedium: 'https://avatars.steamstatic.com/1.jpg',
                   communityvisibilitystate: 3,
                   loccountrycode: 'BR',
+                  locstatecode: '15',
+                  loccityid: 7341,
                   timecreated: 1500000000,
                 },
                 {
@@ -194,10 +197,22 @@ describe('POST /api/lobby', () => {
       steamId: ID_VANITY,
       verdict: { outcome: 'highlySuspect' },
       gcName: 'Vanity GC Name',
+      realName: null,
       topCity: {
         cityName: 'São Paulo',
         countryCode: 'BR',
         probability: 74.5,
+      },
+    });
+    expect(body.players[2]).toMatchObject({
+      steamId: ID_CLEAN,
+      gcName: null,
+      realName: 'Magrinho Real',
+      topCity: {
+        cityName: 'Belo Horizonte',
+        stateName: 'Minas Gerais',
+        countryCode: 'BR',
+        probability: 100,
       },
     });
     // Exactly 1 summary call + 1 bans call for the entire lobby.

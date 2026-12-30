@@ -306,7 +306,32 @@ describe('LobbyScanner', () => {
             economyBan: null,
             verdict: null,
             gcName: null,
+            realName: 'Steam Fallback Name',
             topCity: null,
+          },
+          {
+            steamId: '76561198000000022',
+            nickname: 'SteamOnlyGuy',
+            avatarUrl: null,
+            countryCode: 'BR',
+            accountCreatedAt: '2018-01-01T00:00:00.000Z',
+            accountAgeYears: 8,
+            isPublic: true,
+            vacBanned: false,
+            vacBans: 0,
+            gameBans: 0,
+            daysSinceLastBan: 0,
+            economyBan: null,
+            verdict: null,
+            gcName: null,
+            realName: 'Magrinho da Silva',
+            topCity: {
+              cityName: 'Belo Horizonte',
+              stateName: 'Minas Gerais',
+              countryName: 'Brazil',
+              countryCode: 'BR',
+              probability: 100,
+            },
           },
         ],
         unresolved: [],
@@ -316,7 +341,9 @@ describe('LobbyScanner', () => {
 
     render(<LobbyScanner />);
     fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: '76561198000000020\n76561198000000021' },
+      target: {
+        value: '76561198000000020\n76561198000000021\n76561198000000022',
+      },
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'scanButton' }));
@@ -324,6 +351,10 @@ describe('LobbyScanner', () => {
 
     expect(screen.getByText('Cached Real Name')).toBeInTheDocument();
     expect(screen.getByText('Live GC Player')).toBeInTheDocument();
+    expect(screen.queryByText('Steam Fallback Name')).not.toBeInTheDocument();
+    expect(screen.getByText('Magrinho da Silva')).toBeInTheDocument();
+    expect(screen.getByText('Belo Horizonte')).toBeInTheDocument();
+    expect(screen.getByText('cityProbability:{"probability":100}')).toBeInTheDocument();
     expect(screen.getByText('São Paulo')).toBeInTheDocument();
     expect(screen.getByText('cityProbability:{"probability":78}')).toBeInTheDocument();
     expect(screen.getByText('suspectTitle')).toBeInTheDocument();
@@ -334,6 +365,9 @@ describe('LobbyScanner', () => {
       enabled: false,
     });
     expect(mockUseGamersClubName).toHaveBeenCalledWith('76561198000000021', {
+      enabled: true,
+    });
+    expect(mockUseGamersClubName).toHaveBeenCalledWith('76561198000000022', {
       enabled: true,
     });
   });

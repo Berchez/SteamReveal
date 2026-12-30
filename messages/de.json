@@ -323,7 +323,7 @@
     "faceitNotFoundError": "Spieler dieses FACEIT-Raums konnten nicht geladen werden. Prüfe den Link und versuche es erneut.",
     "pastedFromHtmlNote": "{count} Spieler-Link(s) aus der eingefügten Seite erkannt — klicke auf Lobby scannen.",
     "faceitLevelBadge": "FACEIT Lvl {level}",
-    "colGcName": "GC-Name",
+    "colGcName": "Echter Name",
     "colCity": "Wahrscheinliche Stadt",
     "gcNameNone": "—",
     "cityNone": "—",

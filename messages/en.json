@@ -323,7 +323,7 @@
     "faceitNotFoundError": "Could not load players from that FACEIT room URL. Check the link and try again.",
     "pastedFromHtmlNote": "{count} player link(s) extracted from the pasted page — click Scan lobby.",
     "faceitLevelBadge": "FACEIT Lvl {level}",
-    "colGcName": "GC Name",
+    "colGcName": "Real name",
     "colCity": "Likely city",
     "gcNameNone": "—",
     "cityNone": "—",

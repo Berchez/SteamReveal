@@ -323,7 +323,7 @@
     "faceitNotFoundError": "Не вдалося завантажити гравців цієї кімнати FACEIT. Перевірте посилання і спробуйте ще раз.",
     "pastedFromHtmlNote": "Витягнуто {count} посилань гравців зі сторінки — натисніть «Перевірити лобі».",
     "faceitLevelBadge": "FACEIT рів. {level}",
-    "colGcName": "Ім'я GC",
+    "colGcName": "Справжнє ім'я",
     "colCity": "Ймовірне місто",
     "gcNameNone": "—",
     "cityNone": "—",

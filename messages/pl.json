@@ -323,7 +323,7 @@
     "faceitNotFoundError": "Nie udało się wczytać graczy z tego pokoju FACEIT. Sprawdź link i spróbuj ponownie.",
     "pastedFromHtmlNote": "Wykryto {count} link(ów) graczy ze wklejonej strony — kliknij Skanuj lobby.",
     "faceitLevelBadge": "FACEIT Poz. {level}",
-    "colGcName": "Nazwa GC",
+    "colGcName": "Prawdziwe imię",
     "colCity": "Prawdopodobne miasto",
     "gcNameNone": "—",
     "cityNone": "—",
